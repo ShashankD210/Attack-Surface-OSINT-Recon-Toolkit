@@ -20,7 +20,7 @@ _REMOTE = re.compile(r"^[A-Za-z0-9_.-]+:")
 
 def _destination(value: str) -> str:
     value = str(value or "").strip()
-    if (not _REMOTE.match(value) or any(ch in value for ch in "\r\n\x00")
+    if (not _REMOTE.match(value) or "://" in value or any(ch in value for ch in "\r\n\x00")
             or any(part == ".." for part in value.split("/"))):
         raise ValueError("destination must be a configured rclone remote path without traversal")
     return value.rstrip("/")
