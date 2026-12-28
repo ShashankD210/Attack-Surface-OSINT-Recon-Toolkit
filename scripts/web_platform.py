@@ -32,8 +32,18 @@ PAGE="""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="v
 LOGIN="""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ASM Sign in</title><style>body{font:16px system-ui;background:#10141d;color:#edf2fa;display:grid;place-items:center;min-height:100vh}.box{background:#1a2230;padding:28px;border-radius:10px;width:min(360px,90vw)}input,button{box-sizing:border-box;width:100%;padding:11px;margin:8px 0;border-radius:6px;border:1px solid #526079;background:#101722;color:white}button{background:#31538a;cursor:pointer}</style><div class="box"><h1>ASM Operations</h1><p>Sign in to your workspace.</p>{% with messages=get_flashed_messages() %}{% for m in messages %}<p>{{ m }}</p>{% endfor %}{% endwith %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="username" autocomplete="username" required placeholder="Username"><input name="password" type="password" autocomplete="current-password" required placeholder="Password"><input name="otp" inputmode="numeric" autocomplete="one-time-code" placeholder="Authenticator code (if enabled)"><button>Sign in</button></form><p><a href="{{ url_for('password_reset_request') }}">Forgot password?</a></p></div></html>"""
 RESET_REQUEST="""<!doctype html><html lang="en"><meta charset="utf-8"><title>Request password reset</title><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Username <input name="username" required></label><button>Send reset link</button></form><p><a href="{{ url_for('login') }}">Back to sign in</a></p></html>"""
 RESET_FORM="""<!doctype html><html lang="en"><meta charset="utf-8"><title>Reset password</title><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>New password <input type="password" name="password" minlength="14" required></label><label>Confirm password <input type="password" name="confirm_password" minlength="14" required></label><button>Reset password</button></form></html>"""
+def _validate_web_backend():
+ backend=os.environ.get("AST_WEB_BACKEND","sqlite").strip().lower()
+ if backend != "sqlite":
+  raise RuntimeError("The Flask request/session lifecycle is still SQLite-backed. PostgreSQL web cutover is not available; keep AST_WEB_BACKEND=sqlite until the complete adapter is deployed.")
+ db_path=os.environ.get("AST_PLATFORM_DB","reports/platform.sqlite3").strip().lower()
+ if db_path.startswith(("postgres://","postgresql://")):
+  raise RuntimeError("AST_PLATFORM_DB must be a SQLite file path for the current Flask runtime; PostgreSQL DSNs are not supported here.")
+
+
 def create_app(config_path=None):
  load_dotenv()
+ _validate_web_backend()
  secret=os.environ.get("AST_WEB_SECRET_KEY")
  if not secret or len(secret)<32:raise RuntimeError("Set AST_WEB_SECRET_KEY to a random value of at least 32 characters.")
  cfg=load_config(config_path);app=Flask(__name__);app.secret_key=secret
