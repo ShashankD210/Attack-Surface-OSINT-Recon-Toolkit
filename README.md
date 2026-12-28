@@ -44,14 +44,14 @@ Initialize the database, create an administrator and start the local console:
 ```bash
 make setup
 python3 scripts/web_platform.py init-db
-python3 scripts/web_platform.py create-user --username admin --role admin
+python3 scripts/web_platform.py create-user --username admin --role admin --email admin@example.com
 export AST_WEB_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
 make web
 ```
 
 Open `http://127.0.0.1:8000`. Create analyst and viewer accounts with the same `create-user` command. For TOTP MFA, generate a Fernet key with `python3 scripts/web_platform.py mfa-key`, store it as `AST_MFA_FERNET_KEY`, then run `python3 scripts/web_platform.py mfa-enroll --username admin` and add the printed provisioning URI to an authenticator app. The enrollment command also displays ten one-time recovery codes; store them offline, because each can be used only once. Administrator accounts always require MFA; set `AST_MFA_REQUIRED=1` to require MFA for all accounts. Re-enroll users if the encryption key is rotated; retain the key in a secret manager and back it up securely.
 
-For operator-mediated password recovery, run `python3 scripts/web_platform.py password-reset-token --username USER` and deliver the one-time, 30-minute token through an approved secure channel. The user completes the reset with `python3 scripts/web_platform.py password-reset`; tokens are stored hashed and are single-use. Login attempts are throttled independently by account and source IP (and by account/IP pair): five failures in a 15-minute window trigger a 15-minute lockout. Only admins and analysts can update remediation items; viewers are read-only. For remote deployment, terminate HTTPS at a trusted reverse proxy, set `AST_COOKIE_SECURE=1`, use a strong secret, and restrict network access. Do not expose the Flask development server to the internet.
+For self-service password recovery, create accounts with a verified contact email (`create-user --email user@example.com`) and configure `AST_PUBLIC_BASE_URL` (HTTPS), `AST_SMTP_HOST`, `AST_SMTP_PORT`, `AST_SMTP_FROM`, and optional SMTP username/password and STARTTLS settings. Users can request a reset from the sign-in page; the response is generic to reduce account enumeration, and the email link expires after 30 minutes. Tokens are stored hashed and are single-use. The operator-mediated `password-reset-token` / `password-reset` commands remain available as a break-glass recovery path. Login attempts are throttled independently by account and source IP (and by account/IP pair): five failures in a 15-minute window trigger a 15-minute lockout. Only admins and analysts can update remediation items; viewers are read-only. For remote deployment, terminate HTTPS at a trusted reverse proxy, set `AST_COOKIE_SECURE=1`, use a strong secret, and restrict network access. Do not expose the Flask development server to the internet.
 
 ## Scheduled scans
 
@@ -84,3 +84,7 @@ Both integrations are disabled by default. Configure the provider URL/project an
 `reports/data/` raw collection outputs; `reports/reports/` inventory, dashboard and reports; `reports/snapshots/` timestamped scan inventories; `reports/scan-history.sqlite3` scan lifecycle; `reports/platform.sqlite3` users, remediation items and audit events; `reports/toolkit.jsonl` structured logs.
 
 Python 3.11+ is required. Run `make test` for unit, workflow and syntax checks.
+
+## PostgreSQL migration and tenant security preview
+
+The `migrations/postgres/` scripts and `scripts/postgres_store.py` provide an initial PostgreSQL schema, checksum-verified migration runner, organization membership checks, authorized-target checks, and row-level security policies. Run `AST_DATABASE_URL=postgresql://... python -m scripts.postgres_store migrate` with a migration role. The application role must be a separate non-owner role with no `BYPASSRLS`; grant only required table privileges. The CI PostgreSQL job tests RLS using a restricted role. **This is a staged backend foundation, not yet a replacement for the existing SQLite application services**: do not set production `AST_DATABASE_URL`, migrate production data, or claim multi-tenant operation until the remaining service, scan-history, web-session, scheduler, and ticket paths are ported and end-to-end tests pass. Keep the existing SQLite configuration for runtime use meanwhile.
