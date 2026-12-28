@@ -5,6 +5,7 @@ Dry-run is the default. Deletion requires --apply and configured retention windo
 """
 import argparse
 import json
+import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -113,6 +114,8 @@ def main():
     parser.add_argument("--apply", action="store_true",
                         help="perform deletions; without this flag only report candidates")
     args = parser.parse_args()
+    if os.environ.get("AST_WEB_BACKEND", "sqlite").strip().lower() == "postgres":
+        parser.error("this CLI is SQLite/offline-only; use python -m scripts.postgres_retention with an authenticated tenant session")
     results = run(load_config(args.config), args.apply)
     print(json.dumps({"mode": "apply" if args.apply else "dry_run",
                       "results": results}, indent=2))
