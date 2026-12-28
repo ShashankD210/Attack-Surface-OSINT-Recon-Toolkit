@@ -5,11 +5,22 @@ import uuid
 from unittest import skipUnless
 
 from scripts.postgres_store import add_member, connect, migrate
-from scripts.postgres_outbox import enqueue, enqueue_in_transaction, claim, mark_delivered, reschedule
+from scripts.postgres_outbox import enqueue, enqueue_in_transaction, claim, mark_delivered, reschedule, _redact_error
 from scripts.postgres_store import tenant_connection
 
 APP_DSN = os.environ.get("AST_TEST_DATABASE_URL", "")
 MIGRATOR_DSN = os.environ.get("AST_DATABASE_URL", "")
+
+
+class OutboxErrorRedactionTests(unittest.TestCase):
+    def test_provider_error_redacts_credentials_and_normalizes_controls(self):
+        raw = "POST https://user:pass123@jira.example/api failed; Authorization: Bearer abc.def-123\napi_key=secret-value password: hunter2"
+        safe = _redact_error(raw)
+        for secret in ("pass123", "abc.def-123", "secret-value", "hunter2"):
+            self.assertNotIn(secret, safe)
+        self.assertIn("[REDACTED]", safe)
+        self.assertNotIn("\n", safe)
+        self.assertLessEqual(len(safe), 500)
 
 
 @skipUnless(APP_DSN.startswith(("postgresql://", "postgres://")) and

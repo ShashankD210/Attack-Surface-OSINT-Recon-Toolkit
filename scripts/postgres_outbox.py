@@ -6,9 +6,28 @@ Workers claim rows with SKIP LOCKED and a lease token; stale leases can be recla
 from __future__ import annotations
 
 import json
+import re
 from uuid import UUID
 
 from .postgres_store import tenant_connection
+
+
+_SECRET_PATTERNS = (
+    (re.compile(r"(?i)\b(authorization\s*[:=]\s*)(?:bearer|basic)\s+[^\s,;]+"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]+"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)(://[^:/\s@]+:)[^@/\s]+(@)"), r"\1[REDACTED]\2"),
+    (re.compile(r"(?i)\b(password|passwd|token|secret|api[_-]?key|client[_-]?secret)(\s*[:=]\s*)[^\s,;]+"), r"\1\2[REDACTED]"),
+)
+
+
+def _redact_error(error):
+    """Return a bounded, single-line provider error without common credentials."""
+    value = str(error or "provider operation failed")
+    value = "".join(ch if ch.isprintable() else " " for ch in value)
+    value = re.sub(r"\s+", " ", value).strip()
+    for pattern, replacement in _SECRET_PATTERNS:
+        value = pattern.sub(replacement, value)
+    return value[:500]
 
 
 def _validate_enqueue(provider, dedupe_key, payload, aggregate_type):
@@ -66,6 +85,7 @@ def enqueue(user_id, organization_id, provider, aggregate_id, dedupe_key,
             payload, aggregate_type=aggregate_type,
         )
 
+
 def claim(user_id, organization_id, *, limit=10, lease_seconds=60, dsn=None):
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("limit must be between 1 and 100")
@@ -118,6 +138,7 @@ def reschedule(user_id, organization_id, outbox_id, lease_token, error,
         raise ValueError("delay_seconds must be between 1 and 86400")
     if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
         raise ValueError("max_attempts must be a positive integer")
+    safe_error = _redact_error(error)
     with tenant_connection(user_id, organization_id, dsn) as (db, membership):
         if membership["role"] not in {"admin", "analyst"}:
             raise PermissionError("organization analyst or admin role required")
@@ -128,7 +149,7 @@ def reschedule(user_id, organization_id, outbox_id, lease_token, error,
                    last_error=%s,updated_at=now(),lease_token=NULL,leased_until=NULL
                WHERE id=%s AND status='processing' AND lease_token=%s AND leased_until>now()
                RETURNING id,status""",
-            (int(max_attempts), delay_seconds, str(error)[:2000],
+            (int(max_attempts), delay_seconds, safe_error,
              int(outbox_id), str(UUID(str(lease_token)))),
         ).fetchone()
         if row is None:
