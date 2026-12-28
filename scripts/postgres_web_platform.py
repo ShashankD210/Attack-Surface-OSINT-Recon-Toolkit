@@ -455,9 +455,15 @@ def create_app(config_path=None):
             <input name="password" type="password" minlength="14" required placeholder="Temporary password">
             <select name="role"><option>viewer</option><option>analyst</option><option>admin</option></select>
             <button>Create user</button></form>
-            <table><tr><th>Username</th><th>Email</th><th>Role</th><th>Active</th></tr>
+            <table><tr><th>Username</th><th>Email</th><th>Role</th><th>Membership active</th><th>Update</th></tr>
             {% for item in users %}<tr><td>{{ item.username }}</td><td>{{ item.email or '' }}</td>
-            <td>{{ item.organization_role }}</td><td>{{ item.active }}</td></tr>{% endfor %}</table>""",
+            <td>{{ item.organization_role }}</td><td>{{ item.membership_active }}</td><td><form method="post" action="{{ url_for('update_admin_user', target_user_id=item.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><select name="role">
+            <option value="viewer" {% if item.organization_role=='viewer' %}selected{% endif %}>viewer</option>
+            <option value="analyst" {% if item.organization_role=='analyst' %}selected{% endif %}>analyst</option>
+            <option value="admin" {% if item.organization_role=='admin' %}selected{% endif %}>admin</option></select>
+            <select name="active"><option value="1" {% if item.membership_active %}selected{% endif %}>active</option>
+            <option value="0" {% if not item.membership_active %}selected{% endif %}>inactive</option></select><button>Save</button></form></td></tr>{% endfor %}</table>""",
             users=users)
 
     @app.post("/admin/users/<int:target_user_id>")
