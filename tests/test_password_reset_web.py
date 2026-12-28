@@ -33,6 +33,10 @@ class PasswordResetWebTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_generic_request_and_single_use_reset_link(self):
+        existing_session = self.app.test_client()
+        self.assertEqual(existing_session.post("/login", data={
+            "username": "reset-user", "password": "very-long-initial-password-123"
+        }).status_code, 302)
         delivered = {}
         with patch("scripts.web_platform.send_password_reset_email",
                    side_effect=lambda email, token: delivered.update(email=email, token=token)):
@@ -47,6 +51,8 @@ class PasswordResetWebTests(unittest.TestCase):
         with connect(self.db) as db:
             row = db.execute("SELECT password_hash FROM users WHERE username='reset-user'").fetchone()
         self.assertTrue(check_password_hash(row["password_hash"], "a-new-very-long-password-456"))
+        self.assertEqual(existing_session.get("/").status_code, 302,
+                         "password reset must invalidate other active sessions")
         again = self.client.post("/password-reset/" + delivered["token"], data={
             "password": "another-very-long-password-789",
             "confirm_password": "another-very-long-password-789",
