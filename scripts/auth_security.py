@@ -21,6 +21,10 @@ def init_auth_schema(path=None):
           identity TEXT PRIMARY KEY, failures INTEGER NOT NULL,
           window_started TEXT NOT NULL, locked_until TEXT
         );
+        CREATE TABLE IF NOT EXISTS password_reset_attempts(
+          identity TEXT PRIMARY KEY, failures INTEGER NOT NULL,
+          window_started TEXT NOT NULL, locked_until TEXT
+        );
         CREATE TABLE IF NOT EXISTS password_reset_tokens(
           token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL,
           expires_at TEXT NOT NULL, used_at TEXT,
@@ -185,3 +189,63 @@ def verify_totp(user_id, code, path=None):
         return pyotp.TOTP(secret).verify(str(code or "").strip(), valid_window=1)
     except Exception:
         return False
+
+
+def password_reset_is_locked(identity, path=None, limit=5, window_minutes=15):
+    """Check the independent password-reset request throttle."""
+    init_auth_schema(path)
+    with connect(path) as db:
+        row = db.execute(
+            "SELECT failures,window_started,locked_until FROM password_reset_attempts WHERE identity=?",
+            (identity,),
+        ).fetchone()
+        if not row:
+            return False
+        current = _utc()
+        if row["locked_until"]:
+            try:
+                if datetime.fromisoformat(row["locked_until"]) > current:
+                    return True
+            except ValueError:
+                pass
+        try:
+            started = datetime.fromisoformat(row["window_started"])
+        except ValueError:
+            started = current
+        if current - started > timedelta(minutes=window_minutes):
+            db.execute("DELETE FROM password_reset_attempts WHERE identity=?", (identity,))
+            return False
+        return int(row["failures"]) >= limit
+
+
+def record_password_reset_attempt(identity, path=None, limit=5, window_minutes=15, lock_minutes=15):
+    """Record a password-reset request without affecting sign-in throttling."""
+    init_auth_schema(path)
+    current = _utc()
+    with connect(path) as db:
+        row = db.execute(
+            "SELECT failures,window_started FROM password_reset_attempts WHERE identity=?",
+            (identity,),
+        ).fetchone()
+        try:
+            started = datetime.fromisoformat(row["window_started"]) if row else current
+        except ValueError:
+            started = current
+        failures = (
+            int(row["failures"]) + 1
+            if row and current - started <= timedelta(minutes=window_minutes)
+            else 1
+        )
+        if failures == 1:
+            started = current
+        locked_until = (
+            (current + timedelta(minutes=lock_minutes)).isoformat()
+            if failures >= limit else None
+        )
+        db.execute(
+            """INSERT INTO password_reset_attempts(identity,failures,window_started,locked_until)
+               VALUES(?,?,?,?) ON CONFLICT(identity) DO UPDATE SET
+               failures=excluded.failures,window_started=excluded.window_started,
+               locked_until=excluded.locked_until""",
+            (identity, failures, started.isoformat(), locked_until),
+        )
