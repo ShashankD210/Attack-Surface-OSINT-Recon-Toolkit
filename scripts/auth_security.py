@@ -1,6 +1,9 @@
 """Authentication hardening helpers: throttling, reset tokens and TOTP MFA."""
 import hashlib
 import secrets
+import os
+from cryptography.fernet import Fernet
+import pyotp
 from datetime import datetime, timedelta, timezone
 
 from .platform_services import connect, init_db, now
@@ -114,8 +117,36 @@ def set_totp_secret(username, encrypted_secret, path=None):
             raise LookupError("active user not found")
 
 
+def _fernet():
+    key = os.environ.get("AST_MFA_FERNET_KEY", "")
+    if not key:
+        raise RuntimeError("AST_MFA_FERNET_KEY is required for MFA secret encryption.")
+    try:
+        return Fernet(key.encode())
+    except Exception as exc:
+        raise RuntimeError("AST_MFA_FERNET_KEY must be a valid Fernet key.") from exc
+
+
+def enroll_totp(username, path=None):
+    secret = pyotp.random_base32()
+    encrypted = _fernet().encrypt(secret.encode()).decode()
+    set_totp_secret(username, encrypted, path)
+    return pyotp.totp.TOTP(secret).provisioning_uri(name=username, issuer_name="Attack Surface Toolkit")
+
+
 def get_totp_secret(user_id, path=None):
     init_auth_schema(path)
     with connect(path) as db:
         row = db.execute("SELECT mfa_secret,mfa_enabled FROM users WHERE id=? AND active=1", (user_id,)).fetchone()
         return (row["mfa_secret"], bool(row["mfa_enabled"])) if row else (None, False)
+
+
+def verify_totp(user_id, code, path=None):
+    encrypted, enabled = get_totp_secret(user_id, path)
+    if not enabled or not encrypted:
+        return os.environ.get("AST_MFA_REQUIRED", "0") != "1"
+    try:
+        secret = _fernet().decrypt(encrypted.encode()).decode()
+        return pyotp.TOTP(secret).verify(str(code or "").strip(), valid_window=1)
+    except Exception:
+        return False
