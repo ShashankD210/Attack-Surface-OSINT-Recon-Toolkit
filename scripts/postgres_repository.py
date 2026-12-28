@@ -180,7 +180,7 @@ class PostgresRepository:
             if membership["role"] != "admin":
                 raise PermissionError("organization admin role required")
             member = db.execute(
-                """SELECT role FROM organization_memberships
+                """SELECT role,active FROM organization_memberships
                    WHERE organization_id=%s AND user_id=%s FOR UPDATE""",
                 (membership["organization_id"], int(target_user_id)),
             ).fetchone()
@@ -204,17 +204,28 @@ class PostgresRepository:
                 row = db.execute(
                     """SELECT u.id,u.username,u.email,u.role,u.active,u.session_epoch
                        FROM users u JOIN organization_memberships m ON m.user_id=u.id
-                       WHERE u.id=%s AND m.organization_id=%s AND m.active=TRUE""",
+                       WHERE u.id=%s AND m.organization_id=%s""",
                     (int(target_user_id), membership["organization_id"]),
                 ).fetchone()
             if row is None:
                 raise LookupError("active organization member not found")
+            next_role = role if role is not None else member["role"]
+            next_active = active if active is not None else member["active"]
+            if member["role"] == "admin" and member["active"] and (
+                    next_role != "admin" or not next_active):
+                remaining = db.execute(
+                    """SELECT count(*) AS n FROM organization_memberships
+                       WHERE organization_id=%s AND active=TRUE AND role='admin'
+                         AND user_id<>%s""",
+                    (membership["organization_id"], int(target_user_id)),
+                ).fetchone()["n"]
+                if int(remaining) < 1:
+                    raise ValueError("cannot remove or deactivate the last organization admin")
             if role is not None or active is not None:
                 db.execute(
                     """UPDATE organization_memberships SET role=%s,active=%s
                        WHERE organization_id=%s AND user_id=%s""",
-                    (role if role is not None else member["role"],
-                     active if active is not None else True,
+                    (next_role, next_active,
                      membership["organization_id"], int(target_user_id)),
                 )
             db.execute(
