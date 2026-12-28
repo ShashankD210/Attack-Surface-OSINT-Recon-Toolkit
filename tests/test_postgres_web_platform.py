@@ -1,6 +1,7 @@
 """PostgreSQL Flask adapter tests: session validation and tenant isolation."""
 import os
 import unittest
+from cryptography.fernet import Fernet
 from contextlib import nullcontext
 from unittest.mock import patch
 
@@ -98,11 +99,13 @@ class PostgresWebAdapterTests(unittest.TestCase):
             status="resolved", assigned_to=None, due_date=None, dsn="postgresql://unused")
 
     def test_mfa_recovery_code_is_single_use_store_api(self):
-        user = {"id": 11, "role": "analyst", "mfa_enabled": True, "mfa_secret": "encrypted"}
-        with patch.dict(os.environ, {"AST_MFA_FERNET_KEY": "invalid-key"}), \
+        key = Fernet.generate_key()
+        encrypted = Fernet(key).encrypt(b"totp-secret").decode()
+        user = {"id": 11, "role": "analyst", "mfa_enabled": True, "mfa_secret": encrypted}
+        with patch.dict(os.environ, {"AST_MFA_FERNET_KEY": key.decode()}), \
              patch.object(web.auth, "consume_recovery_code", return_value=True) as consume:
-            self.assertFalse(web._mfa_valid(user, "recovery-code", "postgresql://unused"))
-        consume.assert_not_called()
+            self.assertTrue(web._mfa_valid(user, "recovery-code", "postgresql://unused"))
+        consume.assert_called_once_with(11, "recovery-code", "postgresql://unused")
 
 
 if __name__ == "__main__":
