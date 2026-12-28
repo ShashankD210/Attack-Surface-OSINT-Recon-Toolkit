@@ -73,6 +73,10 @@ def create_app(config_path=None):
  def secure_headers(response):
   response.headers["X-Content-Type-Options"]="nosniff";response.headers["X-Frame-Options"]="DENY";response.headers["Referrer-Policy"]="same-origin"
   response.headers["Content-Security-Policy"]="default-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'"
+  if request.path.startswith("/password-reset"):
+   response.headers["Cache-Control"]="no-store"
+   response.headers["Pragma"]="no-cache"
+   response.headers["Referrer-Policy"]="no-referrer"
   return response
  @app.get("/healthz")
  def health():
