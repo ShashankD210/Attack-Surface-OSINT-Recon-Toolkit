@@ -1,4 +1,4 @@
-.PHONY: help setup run run-active run-quick run-no-pdf clean test dist history export-defectdojo docker-build docker-run web web-user scheduler scheduler-tenant work-items retention tickets postgres-migrate sqlite-export sqlite-import
+.PHONY: help setup run run-active run-quick run-no-pdf clean test dist history export-defectdojo docker-build docker-run web web-user scheduler scheduler-tenant work-items retention tickets postgres-migrate postgres-retention offsite-backup external-preflight sqlite-export sqlite-import
 VENV := scripts/venv
 PY := $(VENV)/bin/python
 SHELL := /bin/bash
@@ -29,6 +29,17 @@ tickets:
 	$(PY) scripts/ticket_integrations.py "$(PROVIDER)" $(if $(filter 1,$(APPLY)),--apply,)
 retention:
 	$(PY) scripts/retention.py
+
+postgres-retention:
+	@test -n "$(ORG_ID)" -a -n "$(USER_ID)" -a -n "$(SESSION_EPOCH)" || (echo "Usage: make postgres-retention ORG_ID=... USER_ID=... SESSION_EPOCH=... [APPLY=1]"; exit 1)
+	$(PY) -m scripts.postgres_retention --organization-id "$(ORG_ID)" --user-id "$(USER_ID)" --session-epoch "$(SESSION_EPOCH)" $(if $(filter 1,$(APPLY)),--apply,) $(ARGS)
+
+offsite-backup:
+	@test -n "$(BACKUP)" || (echo "Usage: make offsite-backup BACKUP=/path/to/archive.dump.age"; exit 1)
+	$(PY) -m scripts.postgres_offsite_backup upload --backup "$(BACKUP)"
+
+external-preflight:
+	$(PY) -m scripts.external_service_preflight --provider "$(or $(PROVIDER),all)" --confirm-sandbox $(if $(filter 1,$(SEND_TEST_EMAIL)),--send-test-email --recipient "$(RECIPIENT)",)
 
 postgres-migrate:
 	@test -n "$(AST_DATABASE_URL)" || (echo "Set AST_DATABASE_URL to a PostgreSQL migration DSN"; exit 1)
