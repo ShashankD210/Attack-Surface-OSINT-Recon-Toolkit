@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 from scripts.platform_services import create_user, connect
 from scripts.web_platform import create_app
 
@@ -18,7 +18,7 @@ class PasswordResetWebTests(unittest.TestCase):
         os.environ["AST_PLATFORM_DB"] = str(self.db)
         os.environ["AST_WEB_SECRET_KEY"] = "test-secret-key-long-enough-for-reset-flow"
         os.environ["AST_PUBLIC_BASE_URL"] = "https://asm.example.invalid"
-        create_user("reset-user", "very-long-initial-password-123", lambda p: "hash:" + p,
+        create_user("reset-user", "very-long-initial-password-123", generate_password_hash,
                     "viewer", self.db, email="user@example.invalid")
         self.app = create_app()
         self.app.config["WTF_CSRF_ENABLED"] = False
