@@ -20,11 +20,18 @@ from flask import Flask, abort, flash, g, redirect, render_template_string, requ
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import postgres_auth as auth
-from .email_delivery import send_password_reset_email
-from .postgres_store import authenticated_tenant_connection, connect, migrate
-from .postgres_services import list_work_items, list_scans, update_work_item
-from .postgres_inventory import _canonical_inventory
+try:
+    from . import postgres_auth as auth
+    from .email_delivery import send_password_reset_email
+    from .postgres_store import authenticated_tenant_connection, connect, migrate
+    from .postgres_services import list_work_items, list_scans, update_work_item
+    from .postgres_inventory import _canonical_inventory
+except ImportError:
+    import postgres_auth as auth
+    from email_delivery import send_password_reset_email
+    from postgres_store import authenticated_tenant_connection, connect, migrate
+    from postgres_services import list_work_items, list_scans, update_work_item
+    from postgres_inventory import _canonical_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -222,14 +229,12 @@ def create_app(config_path=None):
                 abort(403)
             session["organization_id"] = str(match["id"])
             return redirect(url_for("dashboard"))
-        options = "".join(
-            f'<option value="{o["id"]}">{o["display_name"]}</option>' for o in orgs
-        )
         return render_template_string(
             '<!doctype html><title>Select workspace</title><h1>Select workspace</h1>'
             '<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">'
-            '<select name="organization_id" required>' + options +
-            '</select><button>Continue</button></form>'
+            '<select name="organization_id" required>{% for org in orgs %}'
+            '<option value="{{ org.id }}">{{ org.display_name }}</option>{% endfor %}'
+            '</select><button>Continue</button></form>', orgs=orgs
         )
 
     @app.route("/password-reset/request", methods=["GET", "POST"])
