@@ -1,6 +1,7 @@
 """Concrete Jira Cloud and ServiceNow handlers for PostgreSQL outbox events."""
 from __future__ import annotations
 import time
+import re
 from typing import Any, Mapping
 from urllib.parse import quote
 import requests
@@ -10,7 +11,7 @@ from .postgres_outbox_worker import AmbiguousProviderResult
 
 def _marker(row):
     key = str(row.get("dedupe_key") or "")
-    if not key or len(key) > 200:
+    if not key or len(key) > 200 or not re.fullmatch(r"[A-Za-z0-9_.:-]+", key):
         raise ValueError("outbox event has an invalid dedupe key")
     return "ast-" + key.replace(" ", "-")[:180]
 
@@ -70,7 +71,7 @@ def jira_handler(row: Mapping[str, Any], *, session=requests):
 
 def jira_reconcile(row: Mapping[str, Any], *, session=requests):
     base = get_secret("AST_JIRA_BASE_URL").rstrip("/")
-    response = _request(session, "GET", base + "/rest/api/3/search",
+    response = _request(session, "GET", base + "/rest/api/3/search/jql",
         params={"jql": f'labels = "{_marker(row)}"', "fields": "key", "maxResults": 2},
         auth=(get_secret("AST_JIRA_EMAIL"), get_secret("AST_JIRA_API_TOKEN")),
         headers={"Accept": "application/json"})
