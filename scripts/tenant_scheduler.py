@@ -21,6 +21,7 @@ from apscheduler.triggers.cron import CronTrigger
 from .platform_core import load_config
 from .postgres_inventory import save_inventory_snapshot
 from .postgres_services import start_scan, finish_scan
+from .postgres_auth import get_user_by_id
 
 ROOT = Path(__file__).resolve().parents[1]
 LOG = logging.getLogger("ast.tenant_scheduler")
@@ -34,12 +35,12 @@ def _safe_component(value: str) -> str:
 
 
 def run_scheduled_target(target, *, user_id, organization_id, output_root,
-                         config_path, dsn=None, runner=subprocess.run):
+                         config_path, dsn=None, session_epoch=0, runner=subprocess.run):
     """Run one passive scan with tenant authorization and durable PostgreSQL status."""
     target = str(target).strip().lower().rstrip(".")
     scan_id = start_scan(
         user_id, organization_id, target, "passive",
-        output_dir=str(output_root), dsn=dsn,
+        output_dir=str(output_root), dsn=dsn, session_epoch=session_epoch,
     )
     output_dir = Path(output_root) / str(organization_id) / _safe_component(target)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -63,7 +64,7 @@ def run_scheduled_target(target, *, user_id, organization_id, output_root,
         finish_scan(
             user_id, organization_id, scan_id, status="completed",
             asset_count=snapshot["asset_count"],
-            risk_summary=inventory.get("risk_summary", {}), dsn=dsn,
+            risk_summary=inventory.get("risk_summary", {}), dsn=dsn, session_epoch=session_epoch,
         )
         return {"scan_id": scan_id, "target": target, "snapshot_id": snapshot["id"],
                 "asset_count": snapshot["asset_count"], "status": "completed"}
@@ -71,7 +72,7 @@ def run_scheduled_target(target, *, user_id, organization_id, output_root,
         try:
             finish_scan(
                 user_id, organization_id, scan_id, status="failed",
-                error=str(exc)[:2000], dsn=dsn,
+                error=str(exc)[:2000], dsn=dsn, session_epoch=session_epoch,
             )
         except Exception:
             LOG.exception("failed to persist terminal failure for scan %s", scan_id)
@@ -110,6 +111,10 @@ def main():
     if not output_root.is_absolute():
         output_root = ROOT / output_root
     dsn = os.environ["AST_DATABASE_URL"]
+    worker_user = get_user_by_id(int(args.user_id), dsn)
+    if not worker_user or not worker_user.get("active"):
+        parser.error("scheduler identity must be an active PostgreSQL user")
+    session_epoch = int(worker_user["session_epoch"])
 
     def scan_all():
         for target in targets:
@@ -118,7 +123,7 @@ def main():
                     target, user_id=args.user_id,
                     organization_id=args.organization_id,
                     output_root=output_root, config_path=config["_config_path"],
-                    dsn=dsn,
+                    dsn=dsn, session_epoch=session_epoch,
                 )
                 LOG.info("scheduled scan completed: %s", result)
             except Exception:
