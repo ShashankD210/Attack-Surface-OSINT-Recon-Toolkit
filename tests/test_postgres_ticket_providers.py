@@ -29,7 +29,7 @@ class ProviderHandlerTests(unittest.TestCase):
             result = providers.jira_handler(self.row, session=session)
             reconciled = providers.jira_reconcile(self.row, session=session)
         self.assertEqual(result, reconciled)
-        self.assertIn("ast-work-item-12", session.request.call_args_list[0].kwargs["json"]["fields"]["labels"])
+        self.assertIn(providers._marker(self.row), session.request.call_args_list[0].kwargs["json"]["fields"]["labels"])
 
     def test_servicenow_create_and_reconcile(self):
         session = Mock()
@@ -42,7 +42,7 @@ class ProviderHandlerTests(unittest.TestCase):
             result = providers.servicenow_handler(self.row, session=session)
             reconciled = providers.servicenow_reconcile(self.row, session=session)
         self.assertEqual(result, reconciled)
-        self.assertIn("ast-work-item-12", session.request.call_args_list[0].kwargs["json"]["correlation_id"])
+        self.assertIn(providers._marker(self.row), session.request.call_args_list[0].kwargs["json"]["correlation_id"])
 
     def test_ambiguous_post_is_not_hidden(self):
         session = Mock()
