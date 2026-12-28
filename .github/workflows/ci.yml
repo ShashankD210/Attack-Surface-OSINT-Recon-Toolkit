@@ -95,6 +95,11 @@ jobs:
           AST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ast_test
           AST_TEST_DATABASE_URL: postgresql://ast_app:ast_app_test@localhost:5432/ast_test
         run: python -m unittest discover -s tests -p 'test_postgres_scan_worker.py' -v
+      - name: Test durable tenant-scoped PostgreSQL scan queue
+        env:
+          AST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ast_test
+          AST_TEST_DATABASE_URL: postgresql://ast_app:ast_app_test@localhost:5432/ast_test
+        run: python -m unittest discover -s tests -p 'test_postgres_scan_queue.py' -v
       - name: Test tenant-scoped PostgreSQL inventory snapshots
         env:
           AST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ast_test
