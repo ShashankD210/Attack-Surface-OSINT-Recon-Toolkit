@@ -55,7 +55,7 @@ For self-service password recovery, create accounts with a verified contact emai
 
 ## Scheduled scans
 
-Edit `[scheduler]` in `config/toolkit.toml`, set `enabled = true`, add only authorized DNS names to `targets`, and set a cron expression/timezone. Then start with `make scheduler` or Docker Compose profile `scheduled`. The scheduler refuses to start without both configuration and explicit `--enable`; it never invokes active checks.
+Edit `[scheduler]` in `config/toolkit.toml`, set `enabled = true`, add only authorized DNS names to `targets`, and set a cron expression/timezone. Then start with `make scheduler` or Docker Compose profile `scheduled`. The scheduler refuses to start without both configuration and explicit `--enable`; it never invokes active checks. For PostgreSQL tenant-aware scheduling, use `make scheduler-tenant` instead, set `AST_DATABASE_URL`, `AST_SCHEDULER_USER_ID`, and `AST_SCHEDULER_ORGANIZATION_ID`, and configure `tenant_output_directory`. Each target must have an active grant in that organization; each successful run stores an immutable tenant inventory snapshot and a PostgreSQL scan record. The legacy scheduler remains SQLite-backed and is not a substitute for this tenant-aware runner.
 
 ## Docker Compose
 
