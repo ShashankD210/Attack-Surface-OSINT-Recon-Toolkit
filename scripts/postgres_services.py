@@ -11,7 +11,7 @@ import json
 from datetime import date
 from uuid import uuid4
 
-from .postgres_store import tenant_connection, authorize_target, normalize_target
+from .postgres_store import authenticated_tenant_connection, authorize_target, normalize_target
 from .platform_services import STATUSES
 
 
@@ -38,10 +38,10 @@ def _validate_status_filter(status):
     return status
 
 
-def list_work_items(user_id, organization_id, *, limit=200, status=None, dsn=None):
+def list_work_items(user_id, organization_id, *, session_epoch, limit=200, status=None, dsn=None):
     status = _validate_status_filter(status)
     limit = _validate_list_limit(limit, 1000)
-    with tenant_connection(user_id, organization_id, dsn) as (db, membership):
+    with authenticated_tenant_connection(user_id, session_epoch, organization_id, dsn) as (db, _, membership):
         query = "SELECT * FROM work_items"
         params = []
         if status:
@@ -81,7 +81,7 @@ def _validate_work_item_update(item_id, status, assigned_to, due_date, note):
     return assigned_to
 
 
-def update_work_item(user_id, organization_id, item_id, *, status=None,
+def update_work_item(user_id, organization_id, item_id, *, session_epoch, status=None,
                      assigned_to=None, due_date=None, note=None, dsn=None):
     # None means "not supplied"; an explicitly supplied blank string clears the
     # assignment after validation normalizes it to None.
@@ -114,13 +114,13 @@ def update_work_item(user_id, organization_id, item_id, *, status=None,
         return dict(updated)
 
 
-def list_scans(user_id, organization_id, *, limit=50, target=None, dsn=None):
+def list_scans(user_id, organization_id, *, session_epoch, limit=50, target=None, dsn=None):
     limit = _validate_list_limit(limit, 500)
     if target is not None:
         if not isinstance(target, str) or not target.strip() or len(target) > 253:
             raise ValueError("target must be a nonblank string of at most 253 characters")
         target = target.strip().lower()
-    with tenant_connection(user_id, organization_id, dsn) as (db, _):
+    with authenticated_tenant_connection(user_id, session_epoch, organization_id, dsn) as (db, _, _):
         if target is None:
             rows = db.execute(
                 "SELECT * FROM scans ORDER BY started_at DESC LIMIT %s", (limit,)
@@ -133,7 +133,7 @@ def list_scans(user_id, organization_id, *, limit=50, target=None, dsn=None):
         return [dict(row) for row in rows]
 
 
-def start_scan(user_id, organization_id, target, mode, output_dir=None, dsn=None):
+def start_scan(user_id, organization_id, target, mode, output_dir=None, dsn=None, *, session_epoch):
     if mode not in {"passive", "active"}:
         raise ValueError("mode must be passive or active")
     normalized = normalize_target(target)
@@ -152,7 +152,7 @@ def start_scan(user_id, organization_id, target, mode, output_dir=None, dsn=None
         return scan_id
 
 
-def finish_scan(user_id, organization_id, scan_id, *, status, asset_count=0,
+def finish_scan(user_id, organization_id, scan_id, *, session_epoch, status, asset_count=0,
                 risk_summary=None, error=None, dsn=None):
     if status not in {"completed", "failed", "cancelled"}:
         raise ValueError("invalid terminal scan status")
