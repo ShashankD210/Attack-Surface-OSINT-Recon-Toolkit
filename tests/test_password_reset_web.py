@@ -37,6 +37,9 @@ class PasswordResetWebTests(unittest.TestCase):
         self.assertEqual(existing_session.post("/login", data={
             "username": "reset-user", "password": "very-long-initial-password-123"
         }).status_code, 302)
+        reset_page = self.client.get("/password-reset/not-a-real-token")
+        self.assertEqual(reset_page.headers["Cache-Control"], "no-store")
+        self.assertEqual(reset_page.headers["Referrer-Policy"], "no-referrer")
         delivered = {}
         with patch("scripts.web_platform.send_password_reset_email",
                    side_effect=lambda email, token: delivered.update(email=email, token=token)):
