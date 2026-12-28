@@ -58,6 +58,7 @@ def migrate(dsn=None):
 def require_membership(db, user_id, organization_id):
     """Verify active membership before setting tenant context; never trust a client org id alone."""
     org = str(UUID(str(organization_id)))
+    db.execute("SELECT set_config('app.current_user_id',%s,true)", (str(int(user_id)),))
     row = db.execute("""SELECT m.organization_id,m.role FROM organization_memberships m
         JOIN organizations o ON o.id=m.organization_id
         WHERE m.user_id=%s AND m.organization_id=%s AND m.active=TRUE AND o.active=TRUE""",
