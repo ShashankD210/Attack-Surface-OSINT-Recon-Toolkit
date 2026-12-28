@@ -57,8 +57,7 @@ def update_work_item(item_id,*,status=None,assigned_to=None,due_date=None,note=N
   row=db.execute("SELECT * FROM work_items WHERE id=?",(int(item_id),)).fetchone()
   if row is None:raise LookupError("work item not found")
   notes=row["notes"]
-  if note:notes=(notes+"
-" if notes else "")+f"[{now()}] {note[:2000]}"
+  if note:notes=(notes+"\n" if notes else "")+f"[{now()}] {note[:2000]}"
   db.execute("UPDATE work_items SET status=?,assigned_to=?,due_date=?,notes=?,updated_at=? WHERE id=?",(status if status is not None else row["status"],assigned_to if assigned_to is not None else row["assigned_to"],due_date if due_date is not None else row["due_date"],notes,now(),int(item_id)))
  audit(actor,"update","work_item",item_id,{"status":status,"assigned_to":assigned_to,"due_date":due_date,"note_added":bool(note)},path)
 def create_user(username,password,hash_password,role="viewer",path=None,*,email=None):
