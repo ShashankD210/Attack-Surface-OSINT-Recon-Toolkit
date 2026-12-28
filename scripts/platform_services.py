@@ -18,6 +18,9 @@ def init_db(path=None):
   CREATE INDEX IF NOT EXISTS work_items_status_risk ON work_items(status,risk_score);
   CREATE TABLE IF NOT EXISTS audit_events(id INTEGER PRIMARY KEY,actor TEXT NOT NULL,action TEXT NOT NULL,object_type TEXT NOT NULL,object_id TEXT,details TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL);
   """)
+  user_columns={row[1] for row in db.execute("PRAGMA table_info(users)")}
+  if "email" not in user_columns: db.execute("ALTER TABLE users ADD COLUMN email TEXT")
+  if "session_epoch" not in user_columns: db.execute("ALTER TABLE users ADD COLUMN session_epoch INTEGER NOT NULL DEFAULT 0")
   columns={row[1] for row in db.execute("PRAGMA table_info(work_items)")}
   if "target" not in columns: db.execute("ALTER TABLE work_items ADD COLUMN target TEXT NOT NULL DEFAULT 'unknown'")
 def asset_key(asset,target="unknown"):return hashlib.sha256((str(target)+"|"+str(asset.get("type",""))+"|"+str(asset.get("value","")).strip().lower()).encode()).hexdigest()
@@ -57,11 +60,15 @@ def update_work_item(item_id,*,status=None,assigned_to=None,due_date=None,note=N
   if note:notes=(notes+"\n" if notes else "")+f"[{now()}] {note[:2000]}"
   db.execute("UPDATE work_items SET status=?,assigned_to=?,due_date=?,notes=?,updated_at=? WHERE id=?",(status if status is not None else row["status"],assigned_to if assigned_to is not None else row["assigned_to"],due_date if due_date is not None else row["due_date"],notes,now(),int(item_id)))
  audit(actor,"update","work_item",item_id,{"status":status,"assigned_to":assigned_to,"due_date":due_date,"note_added":bool(note)},path)
-def create_user(username,password,hash_password,role="viewer",path=None):
+def create_user(username,password,hash_password,role="viewer",path=None,*,email=None):
  username=username.strip()
  if role not in ROLES:raise ValueError("role must be admin, analyst or viewer")
  if not username or len(username)>80 or any(c.isspace() for c in username):raise ValueError("username must be 1-80 characters with no spaces")
  if len(password)<14:raise ValueError("password must be at least 14 characters")
+ if email is not None:
+  from email.utils import parseaddr
+  email=str(email).strip()
+  if len(email)>254 or parseaddr(email)[1]!=email or "@" not in email:raise ValueError("invalid email address")
  init_db(path)
- with connect(path) as db:db.execute("INSERT INTO users(username,password_hash,role,created_at) VALUES(?,?,?,?)",(username,hash_password(password),role,now()))
+ with connect(path) as db:db.execute("INSERT INTO users(username,password_hash,role,created_at,email) VALUES(?,?,?,?,?)",(username,hash_password(password),role,now(),email))
  audit(username,"create","user",username,{"role":role},path)
