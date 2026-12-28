@@ -21,7 +21,7 @@ from apscheduler.triggers.cron import CronTrigger
 from .platform_core import load_config
 from .postgres_inventory import save_inventory_snapshot
 from .postgres_services import start_scan, finish_scan
-from .postgres_auth import get_user_by_id
+from .postgres_service_identity import authenticate_service_principal
 
 ROOT = Path(__file__).resolve().parents[1]
 LOG = logging.getLogger("ast.tenant_scheduler")
@@ -86,17 +86,14 @@ def main():
     parser.add_argument("--enable", action="store_true",
                         help="Explicitly enable scheduled execution")
     parser.add_argument("--config")
-    parser.add_argument("--user-id", type=int,
-                        default=os.environ.get("AST_SCHEDULER_USER_ID"))
-    parser.add_argument("--organization-id",
-                        default=os.environ.get("AST_SCHEDULER_ORGANIZATION_ID"))
     args = parser.parse_args()
     if not args.enable:
         parser.error("scheduler is disabled by default; pass --enable after review")
-    if not args.user_id or not args.organization_id:
-        parser.error("AST_SCHEDULER_USER_ID and AST_SCHEDULER_ORGANIZATION_ID are required")
-    if not os.environ.get("AST_DATABASE_URL"):
-        parser.error("AST_DATABASE_URL is required for tenant-aware scheduling")
+    from .runtime_secrets import get_secret
+    token = get_secret("AST_SCHEDULER_TOKEN", required=False) or ""
+    dsn = get_secret("AST_DATABASE_URL", required=False) or ""
+    if not token or not dsn.startswith(("postgresql://", "postgres://")):
+        parser.error("AST_SCHEDULER_TOKEN and AST_DATABASE_URL are required")
 
     config = load_config(args.config)
     settings = config.get("scheduler", {})
@@ -110,20 +107,17 @@ def main():
     output_root = Path(settings.get("tenant_output_directory", "reports/tenant-scheduled"))
     if not output_root.is_absolute():
         output_root = ROOT / output_root
-    dsn = os.environ["AST_DATABASE_URL"]
-    worker_user = get_user_by_id(int(args.user_id), dsn)
-    if not worker_user or not worker_user.get("active"):
-        parser.error("scheduler identity must be an active PostgreSQL user")
-    session_epoch = int(worker_user["session_epoch"])
-
     def scan_all():
         for target in targets:
             try:
+                principal = authenticate_service_principal(token, dsn)
+                if not principal:
+                    raise RuntimeError("scheduler service principal is revoked, inactive or not authorized")
                 result = run_scheduled_target(
-                    target, user_id=args.user_id,
-                    organization_id=args.organization_id,
+                    target, user_id=principal["user_id"],
+                    organization_id=principal["organization_id"],
                     output_root=output_root, config_path=config["_config_path"],
-                    dsn=dsn, session_epoch=session_epoch,
+                    dsn=dsn, session_epoch=principal["session_epoch"],
                 )
                 LOG.info("scheduled scan completed: %s", result)
             except Exception:
