@@ -49,7 +49,7 @@ export AST_WEB_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_url
 make web
 ```
 
-Open `http://127.0.0.1:8000`. Create analyst and viewer accounts with the same `create-user` command. Only admins and analysts can update remediation items; viewers are read-only. For remote deployment, terminate HTTPS at a trusted reverse proxy, set `AST_COOKIE_SECURE=1`, use a strong secret, and restrict network access. Do not expose the Flask development server to the internet.
+Open `http://127.0.0.1:8000`. Create analyst and viewer accounts with the same `create-user` command. For TOTP MFA, generate a Fernet key with `python3 scripts/web_platform.py mfa-key`, store it as `AST_MFA_FERNET_KEY`, then run `python3 scripts/web_platform.py mfa-enroll --username admin` and add the printed provisioning URI to an authenticator app. Set `AST_MFA_REQUIRED=1` to require MFA for all accounts. Re-enroll users if the encryption key is rotated; retain the key in a secret manager and back it up securely.\n\nFor operator-mediated password recovery, run `python3 scripts/web_platform.py password-reset-token --username USER` and deliver the one-time, 30-minute token through an approved secure channel. The user completes the reset with `python3 scripts/web_platform.py password-reset`; tokens are stored hashed and are single-use. Login attempts are throttled after five failures per username/IP pair for a 15-minute lockout window. Only admins and analysts can update remediation items; viewers are read-only. For remote deployment, terminate HTTPS at a trusted reverse proxy, set `AST_COOKIE_SECURE=1`, use a strong secret, and restrict network access. Do not expose the Flask development server to the internet.
 
 ## Scheduled scans
 
