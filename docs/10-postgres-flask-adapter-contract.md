@@ -115,6 +115,22 @@ Run the complete existing SQLite suite as a regression baseline as well as
 PostgreSQL integration tests. Add migration compatibility tests against a
 copy of a representative SQLite dataset before planning any data import.
 
+## Durable integration outbox
+
+Migration `0006_integration_outbox.sql` adds a tenant-RLS-protected PostgreSQL
+outbox for Jira and ServiceNow work. The outbox provides tenant-scoped,
+idempotent enqueue, `FOR UPDATE SKIP LOCKED` worker claims, per-row lease
+tokens, bounded lease durations, explicit delivered state, retry scheduling,
+and a dead-letter terminal state. A worker must reconcile provider-side
+ambiguous outcomes before enqueueing a new operation; the outbox cannot make
+a non-idempotent third-party API exactly-once by itself.
+
+Enqueue should be performed in the same transaction as the domain change that
+requires external delivery. The current CLI ticket integration is still
+SQLite-backed and is not automatically routed through this outbox. Production
+adoption requires a PostgreSQL-backed integration worker, provider-side
+idempotency/reconciliation, and a restricted application-role test.
+
 ## Rollout and rollback gates
 
 1. Implement the adapter behind the existing fail-closed backend guard.
