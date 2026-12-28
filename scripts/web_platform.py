@@ -41,6 +41,11 @@ def _validate_web_backend():
   raise RuntimeError("AST_PLATFORM_DB must be a SQLite file path for the current Flask runtime; PostgreSQL DSNs are not supported here.")
 
 
+def _prometheus_label_value(value):
+ """Escape untrusted label text according to Prometheus exposition rules."""
+ return str(value).replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
+
+
 def _validate_cookie_security():
  secure=os.environ.get("AST_COOKIE_SECURE","0").strip()
  if secure not in {"0","1"}:
@@ -119,7 +124,7 @@ def create_app(config_path=None):
    recent=db.execute("SELECT started_at,finished_at FROM scans WHERE finished_at IS NOT NULL ORDER BY started_at DESC LIMIT 500").fetchall()
   lines=["# HELP asm_scans_total Scan runs grouped by terminal/current status.","# TYPE asm_scans_total gauge"]
   for status,count in sorted(totals.items()):
-   safe=status.replace("\\\\","").replace('"',"")
+   safe=_prometheus_label_value(status)
    lines.append(f'asm_scans_total{{status="{safe}"}} {count}')
   durations=[]
   for row in recent:
