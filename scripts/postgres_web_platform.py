@@ -390,15 +390,14 @@ def create_app(config_path=None):
         for asset in inventory.get("assets", []):
             rows.append(
                 "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
-                    __import__("html").escape(str(asset.get("type") or "")),
-                    __import__("html").escape(str(asset.get("value") or "")),
-                    __import__("html").escape(str(asset.get("risk_score") or "")),
-                    __import__("html").escape(str(asset.get("confidence") or "")),
-                    __import__("html").escape(str(asset.get("assessment") or "")),
+                    escape(str(asset.get("type") or "")),
+                    escape(str(asset.get("value") or "")),
+                    escape(str(asset.get("risk_score") or "")),
+                    escape(str(asset.get("confidence") or "")),
+                    escape(str(asset.get("assessment") or "")),
                 )
             )
         import io
-        from html import escape
         document = """<!doctype html><html lang="en"><head><meta charset="utf-8">
         <title>Tenant inventory report</title>
         <style>
