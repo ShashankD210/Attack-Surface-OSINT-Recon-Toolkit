@@ -8,7 +8,7 @@ from unittest.mock import patch
 from werkzeug.security import generate_password_hash
 
 from scripts.platform_services import connect, create_user
-from scripts.web_platform import create_app
+from scripts.web_platform import _validate_cookie_security, create_app
 
 
 class FlaskSessionSecurityTests(unittest.TestCase):
@@ -39,6 +39,20 @@ class FlaskSessionSecurityTests(unittest.TestCase):
             "/login",
             data={"username": "session_viewer", "password": "very-long-test-password-123"},
         )
+
+    def test_secure_cookie_setting_is_strictly_validated(self):
+        with patch.dict(os.environ, {"AST_COOKIE_SECURE": "true"}):
+            with self.assertRaisesRegex(RuntimeError, "exactly 0 or 1"):
+                _validate_cookie_security()
+
+    def test_non_loopback_bind_requires_secure_session_cookie(self):
+        with patch.dict(os.environ, {"AST_WEB_HOST": "0.0.0.0", "AST_COOKIE_SECURE": "0"}):
+            with self.assertRaisesRegex(RuntimeError, "required when AST_WEB_HOST is not loopback"):
+                _validate_cookie_security()
+
+    def test_non_loopback_bind_allows_secure_session_cookie(self):
+        with patch.dict(os.environ, {"AST_WEB_HOST": "0.0.0.0", "AST_COOKIE_SECURE": "1"}):
+            self.assertTrue(_validate_cookie_security())
 
     def test_session_epoch_change_invalidates_existing_session(self):
         self.app.config["WTF_CSRF_ENABLED"] = False
