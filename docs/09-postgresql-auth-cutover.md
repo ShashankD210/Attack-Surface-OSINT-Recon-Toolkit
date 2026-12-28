@@ -23,3 +23,13 @@ console still uses SQLite for authentication and the platform DB. Do not set
 the Flask database to PostgreSQL or run a mixed backend. The next step is a
 single atomic backend adapter for login, MFA, reset, session validation,
 organization selection, work items, and audit, followed by route-level tests.
+## Fail-closed runtime guard
+
+The Flask app now rejects `AST_WEB_BACKEND` values other than `sqlite` and
+rejects PostgreSQL connection strings supplied as `AST_PLATFORM_DB`. This
+prevents an operator from believing that the staged PostgreSQL auth repository
+is already serving Flask requests. The guard is intentionally temporary:
+remove or replace it only in the same change that wires login, MFA, reset,
+session-epoch checks, organization selection, work items, and audit through
+one coherent PostgreSQL request/session adapter with route-level regression
+and tenant-isolation tests.
