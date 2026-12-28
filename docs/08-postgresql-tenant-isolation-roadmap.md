@@ -24,6 +24,21 @@ legacy authentication and scan pipeline are SQLite-specific, so silently
 switching only part of the runtime would create split-brain state and misleading
 security guarantees.
 
+## Tenant-scoped inventory snapshot foundation
+
+`migrations/postgres/0005_tenant_inventory.sql` adds an immutable JSONB inventory
+snapshot table with forced row-level security. `scripts/postgres_inventory.py`
+provides membership-checked save, list and retrieval operations; saves require an
+active authorized-target grant and analyst/admin membership. Each snapshot stores
+a canonical SHA-256 digest and asset count, both verified when read. Integration
+tests exercise round-trips, checksum validation, unauthorized targets and
+cross-tenant denial using the restricted non-owner application role.
+
+This is a persistence boundary only: the Flask dashboard, report/export routes,
+scanner and scheduler are not yet wired to these APIs. The existing shared
+inventory JSON remains in use by the SQLite console and must not be represented
+as tenant-isolated.
+
 ## Remaining rollout work (required before production)
 
 1. Port user authentication, MFA, throttling and password-reset storage to a
