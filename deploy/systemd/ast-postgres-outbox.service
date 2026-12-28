@@ -19,6 +19,7 @@ LoadCredential=AST_SERVICENOW_BASE_URL:/etc/ast/secrets/AST_SERVICENOW_BASE_URL
 LoadCredential=AST_SERVICENOW_USERNAME:/etc/ast/secrets/AST_SERVICENOW_USERNAME
 LoadCredential=AST_SERVICENOW_PASSWORD:/etc/ast/secrets/AST_SERVICENOW_PASSWORD
 Environment=AST_CREDENTIALS_DIR=/run/credentials/ast-postgres-outbox.service
+ExecStartPre=/usr/bin/python3 -m scripts.check_runtime_secrets --role outbox
 ExecStart=/usr/bin/python3 -m scripts.postgres_outbox_daemon
 Restart=always
 RestartSec=5
