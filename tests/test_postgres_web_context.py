@@ -17,8 +17,8 @@ MIGRATOR_DSN = os.environ.get("AST_DATABASE_URL", "")
 class AuthenticatedTenantInputValidationTests(TestCase):
     def test_malformed_or_out_of_range_claims_fail_before_database_access(self):
         invalid = [
-            (True, 0), (0, 0), (-1, 0), ("not-an-id", 0),
-            (1, True), (1, -1), (1, "not-an-epoch"),
+            (True, 0), (0, 0), (-1, 0), ("not-an-id", 0), (1.5, 0),
+            (1, True), (1, -1), (1, "not-an-epoch"), (1, 0.5),
         ]
         for user_id, epoch in invalid:
             with self.subTest(user_id=user_id, epoch=epoch):
