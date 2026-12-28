@@ -63,6 +63,7 @@ class SQLiteSnapshotTests(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"], 1)
                 self.assertEqual(db.execute("SELECT COUNT(*) AS n FROM work_items").fetchone()["n"], 1)
                 self.assertEqual(db.execute("SELECT COUNT(*) AS n FROM scans").fetchone()["n"], 1)
+                self.assertEqual(db.execute("SELECT COUNT(*) AS n FROM organization_memberships").fetchone()["n"], 1)
 
 
 if __name__ == "__main__":
