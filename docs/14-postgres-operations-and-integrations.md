@@ -107,3 +107,67 @@ For a release rollback, stop writers, preserve a fresh backup, redeploy the last
 - Bind a concrete cloud secret-manager provider and IAM/workload identity in the target environment. The file-mount contract is implemented; cloud account credentials are not embedded.
 - Validate SMTP, Jira and ServiceNow credentials in isolated staging, including create/reconcile behavior, cross-tenant denial, worker restart and credential rotation.
 - Rehearse encrypted/offsite backup retention, restore, migration and rollback in staging. The CLI currently produces an unencrypted archive; store it only on encrypted storage or wrap it with the organization's approved encryption tooling. Run migration and rollback rehearsal in staging with the approved migration role (migration 0007 requires a superuser or BYPASSRLS owner for its SECURITY DEFINER membership helper). Capture RPO/RTO, backup age, restore duration and validation output.
+
+## Encrypted PostgreSQL backup archives
+
+For offsite backups, use the age-encrypted backup wrapper instead of uploading
+the plaintext custom-format archive produced by `scripts.postgres_backup`.
+Install a pinned, organization-approved `age` release on the backup operator
+host. Configure the public recipient as non-secret deployment configuration;
+mount the matching age identity file through the secret manager with mode
+0600. The private identity must never be committed or placed in the archive
+repository.
+
+Example:
+
+```sh
+export AST_DATABASE_URL="$AST_STAGING_DATABASE_URL"
+export AST_BACKUP_AGE_RECIPIENT="age1..."
+export AST_BACKUP_AGE_IDENTITY_FILE="/run/credentials/ast-backup/age-identity"
+python -m scripts.postgres_encrypted_backup backup --output /var/backups/ast/staging.dump.age
+python -m scripts.postgres_encrypted_backup verify --backup /var/backups/ast/staging.dump.age
+python -m scripts.postgres_encrypted_backup restore \
+  --backup /var/backups/ast/staging.dump.age \
+  --confirm-target ast_restore_rehearsal --allow-destructive-restore
+```
+
+The encrypted wrapper requires a private backup directory and private identity
+file, refuses to overwrite an existing archive, writes an encrypted artifact
+and SHA-256 sidecar, verifies the ciphertext checksum, decrypts to a temporary
+private directory for `pg_restore --list`, and uses a single-transaction,
+explicitly confirmed restore. Temporary plaintext is removed when the command
+exits. The SHA-256 sidecar detects accidental/tampered ciphertext but is not a
+signature; protect the backup destination and sidecar with the same access
+controls. Retain the decryption identity separately from the backup destination
+and test key rotation by keeping an approved recovery identity available for
+the retention period.
+
+This implementation supplies encryption at rest for the archive. It does not
+configure an offsite destination, cloud workload identity, retention policy,
+immutable storage, or key escrow. Those require the target cloud account and
+deployment configuration. Record the storage provider, region, retention
+period, key identifier/version, backup timestamp, ciphertext checksum, restore
+duration, and measured RPO/RTO in the staging evidence register. Never report
+an RPO/RTO until measured in a controlled restore exercise.
+
+## Remaining external acceptance gates
+
+- **Provider staging:** use dedicated Jira and ServiceNow sandbox projects and
+  test-only credentials. Confirm create, duplicate-correlation reconciliation,
+  retry behavior, redaction, token rotation, worker restart, and the default-off
+  `AST_ENABLE_TICKET_WRITES` gate. Keep writes disabled until this is signed off.
+- **Tenant staging:** run the restricted-role tenant isolation suite against
+  the staging schema and exercise cross-tenant read/update attempts with two
+  synthetic organizations, stale session epochs, revoked memberships, and
+  service-principal revocation. Preserve sanitized denial evidence.
+- **Legacy runtime:** audit the full route map and all report/PDF/download
+  handlers. Keep SQLite as an explicit legacy backend until every route and
+  background job is proven to dispatch consistently to PostgreSQL. Do not
+  claim full SQLite retirement based only on the PostgreSQL adapter tests.
+- **Cloud identity:** choose the actual cloud provider and deployment target
+  before binding workload identity. Keep the existing mounted-secret contract
+  as the interface; do not add cloud access keys to environment files or source.
+- **Rollback:** rehearse migration and rollback in staging using separate
+  migration and runtime roles. Freeze writes, verify the restored tenant counts
+  and migration ledger, measure restore duration/data-loss window, and record
+  operator approvals before production cutover.
