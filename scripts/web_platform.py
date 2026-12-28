@@ -4,7 +4,7 @@ import argparse,os
 from functools import wraps
 from datetime import datetime,timezone
 from pathlib import Path
-from flask import Flask,abort,flash,redirect,render_template_string,request,session,url_for
+from flask import Flask,abort,flash,g,redirect,render_template_string,request,session,url_for
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash,generate_password_hash
 try:
@@ -44,7 +44,7 @@ def create_app(config_path=None):
   def wrapped(*args,**kwargs):
    user=current_user()
    if not user:return redirect(url_for("login",next=request.path))
-   request.asm_user=user;return fn(*args,**kwargs)
+   g.asm_user=user;return fn(*args,**kwargs)
   return wrapped
  def role_required(*roles):
   def deco(fn):
