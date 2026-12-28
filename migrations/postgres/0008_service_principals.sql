@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS service_principals (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   last_used_at TIMESTAMPTZ
 );
+CREATE UNIQUE INDEX IF NOT EXISTS service_principals_org_name
+  ON service_principals(organization_id,name);
 CREATE INDEX IF NOT EXISTS service_principals_org_active
   ON service_principals(organization_id,active);
 
