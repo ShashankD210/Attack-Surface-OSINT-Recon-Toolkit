@@ -158,7 +158,10 @@ def main():
   from cryptography.fernet import Fernet
   print(Fernet.generate_key().decode())
  elif a.command=="mfa-enroll":
-  try:\n   uri,codes=enroll_totp(a.username,db)\n   print("Add this provisioning URI to an authenticator app:\n"+uri)\n   print("Store these one-time recovery codes securely; they are shown only once:\n"+"\n".join(codes))
+  try:
+   uri,codes=enroll_totp(a.username,db)
+   print("Add this provisioning URI to an authenticator app:\n"+uri)
+   print("Store these one-time recovery codes securely; they are shown only once:\n"+"\n".join(codes))
   except (RuntimeError,LookupError) as exc:p.error(str(exc))
  elif a.command=="password-reset-token":
   with connect(db) as conn:row=conn.execute("SELECT id FROM users WHERE username=? AND active=1",(a.username,)).fetchone()
