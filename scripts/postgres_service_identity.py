@@ -8,6 +8,7 @@ import uuid
 
 from werkzeug.security import generate_password_hash
 from .postgres_store import connect
+from .runtime_secrets import get_secret
 
 
 def _token_digest(token: str) -> str:
@@ -102,8 +103,7 @@ def main():
     revoke = sub.add_parser("revoke")
     revoke.add_argument("--id", required=True)
     args = parser.parse_args()
-    import os
-    dsn = os.environ.get("AST_DATABASE_MIGRATOR_URL", "")
+    dsn = get_secret("AST_DATABASE_MIGRATOR_URL", required=False) or ""
     if not dsn.startswith(("postgresql://", "postgres://")):
         parser.error("AST_DATABASE_MIGRATOR_URL must be set to a privileged PostgreSQL DSN")
     if args.command == "create":
