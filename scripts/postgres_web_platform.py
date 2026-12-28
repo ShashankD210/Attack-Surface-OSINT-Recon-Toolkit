@@ -48,7 +48,9 @@ def _mfa_valid(user, code, dsn):
             raise RuntimeError("AST_MFA_FERNET_KEY is required for MFA verification")
         try:
             secret = Fernet(key.encode()).decrypt(user["mfa_secret"].encode()).decode()
-            return bool(code and pyotp.TOTP(secret).verify(code, valid_window=1))
+            if code and pyotp.TOTP(secret).verify(code, valid_window=1):
+                return True
+            return auth.consume_recovery_code(user["id"], code, dsn)
         except (InvalidToken, ValueError):
             return False
     if user.get("role") == "admin" or os.environ.get("AST_MFA_REQUIRED", "0") == "1":
