@@ -1,0 +1,329 @@
+"""PostgreSQL-backed Flask request/session adapter with mandatory tenant context.
+
+Set AST_WEB_BACKEND=postgres and AST_DATABASE_URL to use this adapter. Every
+protected route resolves an active user/session epoch and a verified organization
+membership before tenant data is read or changed. The SQLite implementation is
+left intact for rollback and is never mixed into a PostgreSQL request.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from datetime import datetime, timezone
+from functools import wraps
+from pathlib import Path
+
+import pyotp
+from cryptography.fernet import Fernet, InvalidToken
+from flask import Flask, abort, flash, g, redirect, render_template_string, request, session, url_for
+from flask_wtf.csrf import CSRFProtect
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from . import postgres_auth as auth
+from .email_delivery import send_password_reset_email
+from .postgres_store import authenticated_tenant_connection, connect, migrate
+from .postgres_services import list_work_items, list_scans, update_work_item
+from .postgres_inventory import _canonical_inventory
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _identity_hash(kind, value):
+    return hashlib.sha256((kind + ":" + str(value).casefold()).encode()).hexdigest()
+
+
+def _mfa_valid(user, code, dsn):
+    code = str(code or "").strip()
+    if user.get("mfa_enabled") and user.get("mfa_secret"):
+        key = os.environ.get("AST_MFA_FERNET_KEY", "")
+        if not key:
+            raise RuntimeError("AST_MFA_FERNET_KEY is required for MFA verification")
+        try:
+            secret = Fernet(key.encode()).decrypt(user["mfa_secret"].encode()).decode()
+            return bool(code and pyotp.TOTP(secret).verify(code, valid_window=1))
+        except (InvalidToken, ValueError):
+            return False
+    if user.get("role") == "admin" or os.environ.get("AST_MFA_REQUIRED", "0") == "1":
+        return False
+    return not code
+
+
+def _reset_throttled(identity, dsn):
+    return auth.login_is_locked("reset:" + identity, dsn=dsn)
+
+
+def _record_reset(identity, dsn):
+    auth.record_login_failure("reset:" + identity, dsn=dsn)
+
+
+def _audit_auth(user_id, action, details=None, dsn=None):
+    orgs = auth.list_user_organizations(user_id, dsn=dsn)
+    if not orgs:
+        return
+    with authenticated_tenant_connection(user_id, auth.get_user_by_id(user_id, dsn)["session_epoch"],
+                                         orgs[0]["id"], dsn) as (db, user, membership):
+        db.execute(
+            """INSERT INTO audit_events
+               (organization_id,actor,action,object_type,object_id,details)
+               VALUES(%s,%s,%s,'user',%s,%s::jsonb)""",
+            (orgs[0]["id"], user["username"], action, str(user_id),
+             json.dumps(details or {}, ensure_ascii=False)),
+        )
+
+
+def create_app(config_path=None):
+    dsn = os.environ.get("AST_DATABASE_URL", "").strip()
+    if not dsn.startswith(("postgresql://", "postgres://")):
+        raise RuntimeError("AST_DATABASE_URL must be a PostgreSQL URL when AST_WEB_BACKEND=postgres")
+    secret = os.environ.get("AST_WEB_SECRET_KEY", "")
+    if len(secret) < 32:
+        raise RuntimeError("Set AST_WEB_SECRET_KEY to a random value of at least 32 characters")
+    # Migration is an explicit deployment step. Never run schema DDL with the web
+    # application's restricted RLS role.
+    if os.environ.get("AST_POSTGRES_AUTO_MIGRATE", "0") == "1":
+        if not os.environ.get("AST_DATABASE_MIGRATOR_URL"):
+            raise RuntimeError("AST_DATABASE_MIGRATOR_URL is required for auto-migration")
+        migrate(os.environ["AST_DATABASE_MIGRATOR_URL"])
+
+    from .web_platform import PAGE, LOGIN, RESET_REQUEST, RESET_FORM
+
+    app = Flask(__name__)
+    app.secret_key = secret
+    app.config.update(
+        SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.environ.get("AST_COOKIE_SECURE", "0") == "1",
+        PERMANENT_SESSION_LIFETIME=28800, MAX_CONTENT_LENGTH=1024 * 1024,
+    )
+    CSRFProtect(app)
+
+    def current_user():
+        uid, epoch = session.get("user_id"), session.get("session_epoch")
+        if uid is None or epoch is None:
+            return None
+        user = auth.get_user_by_id(uid, dsn)
+        if not user or not user["active"] or int(user["session_epoch"]) != int(epoch):
+            session.clear()
+            return None
+        orgs = auth.list_user_organizations(uid, dsn)
+        selected = session.get("organization_id")
+        if selected is None and len(orgs) == 1:
+            selected = str(orgs[0]["id"])
+            session["organization_id"] = selected
+        match = next((o for o in orgs if str(o["id"]) == str(selected)), None)
+        if selected and not match:
+            session.pop("organization_id", None)
+            selected = None
+        user["organizations"] = orgs
+        user["organization_id"] = str(match["id"]) if match else None
+        if match:
+            user["role"] = match["role"]
+            user["organization_name"] = match["display_name"]
+        return user
+
+    def login_required(fn):
+        @wraps(fn)
+        def wrapped(*args, **kwargs):
+            user = current_user()
+            if not user:
+                return redirect(url_for("login", next=request.path))
+            g.asm_user = user
+            return fn(*args, **kwargs)
+        return wrapped
+
+    def tenant_required(fn):
+        @wraps(fn)
+        @login_required
+        def wrapped(*args, **kwargs):
+            if not g.asm_user["organization_id"]:
+                return redirect(url_for("workspace"))
+            # Establish and validate tenant context before route logic. Service
+            # methods repeat this check in their own transaction to close races.
+            with authenticated_tenant_connection(
+                g.asm_user["id"], g.asm_user["session_epoch"],
+                g.asm_user["organization_id"], dsn
+            ):
+                pass
+            return fn(*args, **kwargs)
+        return wrapped
+
+    @app.after_request
+    def secure_headers(response):
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "same-origin"
+        response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'"
+        if request.path.startswith("/password-reset"):
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Pragma"] = "no-cache"
+            response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    @app.get("/healthz")
+    def health():
+        try:
+            with connect(dsn) as db:
+                db.execute("SELECT 1").fetchone()
+            return {"status": "ok", "checks": {"platform_database": "ok"}}
+        except Exception:
+            app.logger.exception("PostgreSQL health check failed")
+            return {"status": "degraded", "checks": {"platform_database": "error"}}, 503
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if request.method == "POST":
+            username = request.form.get("username", "").strip()
+            source = request.remote_addr or "unknown"
+            identities = [
+                _identity_hash("account", username),
+                _identity_hash("source", source),
+                _identity_hash("pair", username + "|" + source),
+            ]
+            if any(auth.login_is_locked(identity, dsn=dsn) for identity in identities):
+                flash("Sign-in temporarily unavailable. Try again later.")
+                return render_template_string(LOGIN), 429
+            user = auth.get_user(username, dsn)
+            valid = bool(user and user["active"] and check_password_hash(
+                user["password_hash"], request.form.get("password", "")
+            ))
+            if valid:
+                try:
+                    valid = _mfa_valid(user, request.form.get("otp"), dsn)
+                except RuntimeError:
+                    app.logger.exception("MFA configuration error")
+                    valid = False
+            if valid:
+                for identity in identities:
+                    auth.clear_login_failures(identity, dsn)
+                auth.record_successful_login(user["id"], dsn)
+                user = auth.get_user(username, dsn)
+                session.clear()
+                session["user_id"] = user["id"]
+                session["session_epoch"] = user["session_epoch"]
+                session.permanent = True
+                orgs = auth.list_user_organizations(user["id"], dsn)
+                if len(orgs) == 1:
+                    session["organization_id"] = str(orgs[0]["id"])
+                _audit_auth(user["id"], "login", dsn=dsn)
+                return redirect(url_for("dashboard") if len(orgs) == 1 else url_for("workspace"))
+            for identity in identities:
+                auth.record_login_failure(identity, dsn=dsn)
+            flash("Invalid username, password or authenticator code.")
+        return render_template_string(LOGIN)
+
+    @app.route("/workspace", methods=["GET", "POST"])
+    @login_required
+    def workspace():
+        orgs = g.asm_user["organizations"] if hasattr(g, "asm_user") else current_user()["organizations"]
+        if request.method == "POST":
+            selected = request.form.get("organization_id", "")
+            match = next((o for o in orgs if str(o["id"]) == selected), None)
+            if not match:
+                abort(403)
+            session["organization_id"] = str(match["id"])
+            return redirect(url_for("dashboard"))
+        options = "".join(
+            f'<option value="{o["id"]}">{o["display_name"]}</option>' for o in orgs
+        )
+        return render_template_string(
+            '<!doctype html><title>Select workspace</title><h1>Select workspace</h1>'
+            '<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">'
+            '<select name="organization_id" required>' + options +
+            '</select><button>Continue</button></form>'
+        )
+
+    @app.route("/password-reset/request", methods=["GET", "POST"])
+    def password_reset_request():
+        if request.method == "POST":
+            username = request.form.get("username", "").strip()
+            source = request.remote_addr or "unknown"
+            identities = [_identity_hash("reset-account", username),
+                          _identity_hash("reset-source", source)]
+            if not any(_reset_throttled(i, dsn) for i in identities):
+                for identity in identities:
+                    _record_reset(identity, dsn)
+                user = auth.get_user(username, dsn)
+                if user and user["active"] and user.get("email"):
+                    try:
+                        token = auth.issue_password_reset(user["id"], dsn=dsn)
+                        send_password_reset_email(user["email"], token)
+                        _audit_auth(user["id"], "password_reset_requested", dsn=dsn)
+                    except Exception:
+                        app.logger.warning("PostgreSQL password reset delivery failed")
+            flash("If the account is eligible, a password reset link will be sent.")
+            return redirect(url_for("login"))
+        return render_template_string(RESET_REQUEST)
+
+    @app.route("/password-reset/<token>", methods=["GET", "POST"])
+    def password_reset(token):
+        if request.method == "POST":
+            password = request.form.get("password", "")
+            if password != request.form.get("confirm_password", ""):
+                flash("Passwords do not match.")
+                return render_template_string(RESET_FORM), 400
+            try:
+                auth.consume_password_reset(token, password, generate_password_hash, dsn)
+                session.clear()
+                flash("Password reset successful. Sign in with your new password.")
+                return redirect(url_for("login"))
+            except ValueError:
+                flash("This reset link is invalid or has expired.")
+                return render_template_string(RESET_FORM), 400
+        return render_template_string(RESET_FORM)
+
+    @app.post("/logout")
+    @tenant_required
+    def logout():
+        _audit_auth(g.asm_user["id"], "logout", dsn=dsn)
+        session.clear()
+        return redirect(url_for("login"))
+
+    @app.get("/")
+    @tenant_required
+    def dashboard():
+        user = g.asm_user
+        scans = list_scans(user["id"], user["organization_id"],
+                           session_epoch=user["session_epoch"], limit=20, dsn=dsn)
+        items = list_work_items(user["id"], user["organization_id"],
+                                session_epoch=user["session_epoch"], limit=200, dsn=dsn)
+        with authenticated_tenant_connection(user["id"], user["session_epoch"],
+                                             user["organization_id"], dsn) as (db, _, _):
+            snapshot = db.execute(
+                """SELECT inventory,asset_count,content_sha256 FROM inventory_snapshots
+                   ORDER BY created_at DESC LIMIT 1"""
+            ).fetchone()
+        assets = []
+        if snapshot:
+            inventory = snapshot["inventory"]
+            encoded, count = _canonical_inventory(inventory)
+            digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+            if count != snapshot["asset_count"] or digest != snapshot["content_sha256"].strip():
+                raise RuntimeError("tenant inventory snapshot integrity check failed")
+            assets = inventory.get("assets", [])
+        return render_template_string(
+            PAGE, user=user, scans=scans, items=items, assets=assets,
+            open_items=sum(x["status"] not in ("resolved", "dismissed") for x in items),
+            high_items=sum(x["risk_score"] >= 70 and x["status"] not in ("resolved", "dismissed") for x in items),
+            statuses=["new", "triaged", "in_progress", "accepted_risk", "resolved", "dismissed"],
+        )
+
+    @app.post("/work-items/<int:item_id>")
+    @tenant_required
+    def update_item(item_id):
+        user = g.asm_user
+        if user["role"] not in ("admin", "analyst"):
+            abort(403)
+        try:
+            update_work_item(
+                user["id"], user["organization_id"], item_id,
+                session_epoch=user["session_epoch"],
+                status=request.form.get("status"),
+                assigned_to=request.form.get("assigned_to"),
+                due_date=request.form.get("due_date"), dsn=dsn,
+            )
+        except (ValueError, LookupError) as exc:
+            abort(400, str(exc))
+        flash("Work item updated.")
+        return redirect(url_for("dashboard"))
+
+    return app
