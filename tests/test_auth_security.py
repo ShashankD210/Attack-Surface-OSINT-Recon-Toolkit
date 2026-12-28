@@ -10,7 +10,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from scripts.platform_services import create_user, connect
 from scripts.auth_security import (
     clear_login_failures, consume_password_reset, enroll_totp,
-    issue_password_reset, login_is_locked, record_login_failure, verify_totp,
+    issue_password_reset, login_is_locked, record_login_failure, verify_totp, verify_recovery_code,
 )
 
 
@@ -47,9 +47,12 @@ class AuthenticationHardeningTests(unittest.TestCase):
 
     def test_totp_secret_is_encrypted_and_verified(self):
         os.environ["AST_MFA_FERNET_KEY"] = Fernet.generate_key().decode()
-        uri = enroll_totp("admin", self.db)
+        self.assertFalse(verify_totp(1, "", self.db), "administrator MFA must be enrolled")
+        uri, recovery_codes = enroll_totp("admin", self.db)
         parsed = pyotp.parse_uri(uri)
         self.assertTrue(verify_totp(1, parsed.now(), self.db))
+        self.assertTrue(verify_recovery_code(1, recovery_codes[0], self.db))
+        self.assertFalse(verify_recovery_code(1, recovery_codes[0], self.db), "recovery code must be single-use")
         with connect(self.db) as db:
             stored = db.execute("SELECT mfa_secret FROM users WHERE username='admin'").fetchone()["mfa_secret"]
         self.assertNotIn(parsed.secret, stored)
