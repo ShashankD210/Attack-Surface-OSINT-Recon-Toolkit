@@ -51,7 +51,8 @@ def check_servicenow(*, session=requests):
             "read_access": "confirmed"}
 
 
-def check_smtp(*, send_test_email=False, recipient=None, smtp_factory=smtplib.SMTP):
+def check_smtp(*, send_test_email=False, recipient=None, smtp_factory=None):
+    smtp_factory = smtp_factory or smtplib.SMTP
     host = get_secret("AST_SMTP_HOST")
     sender = get_secret("AST_SMTP_FROM")
     username = get_secret("AST_SMTP_USERNAME")
