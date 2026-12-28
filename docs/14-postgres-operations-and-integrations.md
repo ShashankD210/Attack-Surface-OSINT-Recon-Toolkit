@@ -44,7 +44,7 @@ Provider payloads must include asset_type, asset_value, target, risk_score and a
 
 ## Backup, restore and rollback rehearsal
 
-Create a private backup directory (mode 0700) on encrypted storage and ensure it is covered by the organization's retention policy. The backup CLI creates a PostgreSQL custom-format archive and a SHA-256 sidecar:
+Use `pg_dump` and `pg_restore` client tools matching the PostgreSQL server major version. Create a private backup directory (mode 0700) on encrypted storage and ensure it is covered by the organization's retention policy. The backup CLI creates a PostgreSQL custom-format archive and a SHA-256 sidecar:
 
 \`\`\`sh
 install -d -m 0700 /var/backups/ast
