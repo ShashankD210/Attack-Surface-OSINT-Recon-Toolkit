@@ -126,11 +126,13 @@ class PostgresWebAdapterTests(unittest.TestCase):
                               {"organization_id": "org-a", "role": "analyst"}))
         fake_html = SimpleNamespace(write_pdf=lambda output: output.write(b"%PDF-test"))
         fake_weasy = SimpleNamespace(HTML=lambda **kwargs: fake_html)
-        with patch.object(web.auth, "get_user_by_id", return_value=self._user()), \\
-             patch.object(web.auth, "list_user_organizations", return_value=self._orgs()), \\
-             patch.object(web, "authenticated_tenant_connection", return_value=tenant), \\
-             patch.object(web, "_canonical_inventory", return_value=("{}", 1)), \\
-             patch.dict(sys.modules, {"weasyprint": fake_weasy}):
+        with (
+            patch.object(web.auth, "get_user_by_id", return_value=self._user()),
+            patch.object(web.auth, "list_user_organizations", return_value=self._orgs()),
+            patch.object(web, "authenticated_tenant_connection", return_value=tenant),
+            patch.object(web, "_canonical_inventory", return_value=("{}", 1)),
+            patch.dict(sys.modules, {"weasyprint": fake_weasy}),
+        ):
             response = self.client.get("/reports/inventory.pdf")
 
         self.assertEqual(response.status_code, 200)

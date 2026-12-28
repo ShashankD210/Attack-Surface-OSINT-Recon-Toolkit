@@ -14,6 +14,7 @@ import json
 import os
 from datetime import datetime, timezone
 from functools import wraps
+from html import escape
 from pathlib import Path
 
 import pyotp
