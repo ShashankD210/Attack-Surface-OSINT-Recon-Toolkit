@@ -82,9 +82,12 @@ def import_snapshot(snapshot_path, dsn=None, apply=False):
         if not legacy:
             raise RuntimeError("PostgreSQL tenant migrations must be applied before import")
         org_id = legacy["id"]
+        org_count = db.execute("SELECT COUNT(*) AS n FROM organizations").fetchone()["n"]
+        if org_count != 1:
+            raise RuntimeError("refusing import: destination must contain only the seeded legacy organization")
         targets = ("users", "work_items", "audit_events", "scans", "login_attempts",
                    "password_reset_tokens", "mfa_recovery_codes", "integration_links", "integration_attempts")
-        for table in targets:
+        for table in (*targets, "organization_memberships", "authorized_targets"):
             count = db.execute(f'SELECT COUNT(*) AS n FROM "{table}"').fetchone()["n"]
             if count:
                 raise RuntimeError(f"refusing import: target table {table} is not empty")
