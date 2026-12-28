@@ -122,7 +122,7 @@ def finish_scan(user_id, organization_id, scan_id, *, status, asset_count=0,
         row = db.execute(
             """UPDATE scans SET finished_at=now(),status=%s,asset_count=%s,
                risk_summary=%s::jsonb,error=%s
-               WHERE scan_id=%s RETURNING scan_id""",
+               WHERE scan_id=%s AND status='running' RETURNING scan_id""",
             (status, int(asset_count), json.dumps(risk_summary or {}),
              str(error)[:2000] if error else None, str(scan_id)),
         ).fetchone()
