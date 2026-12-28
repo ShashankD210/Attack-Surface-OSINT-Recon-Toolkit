@@ -70,3 +70,15 @@ jobs:
           AST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ast_test
           AST_TEST_DATABASE_URL: postgresql://ast_app:ast_app_test@localhost:5432/ast_test
         run: python -m unittest discover -s tests -p 'test_postgres_tenants.py' -v
+      - name: Create clean database for SQLite import test
+        env:
+          PGPASSWORD: postgres
+        run: createdb -h localhost -U postgres ast_import_test
+      - name: Migrate clean import-test database
+        env:
+          AST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ast_import_test
+        run: python -m scripts.postgres_store migrate
+      - name: Verify SQLite snapshot import and checksums
+        env:
+          AST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ast_import_test
+        run: python -m unittest discover -s tests -p 'test_sqlite_migration.py' -v
