@@ -80,6 +80,11 @@ jobs:
           AST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ast_test
           AST_TEST_DATABASE_URL: postgresql://ast_app:ast_app_test@localhost:5432/ast_test
         run: python -m unittest discover -s tests -p 'test_postgres_auth.py' -v
+      - name: Test tenant-scoped PostgreSQL inventory snapshots
+        env:
+          AST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ast_test
+          AST_TEST_DATABASE_URL: postgresql://ast_app:ast_app_test@localhost:5432/ast_test
+        run: python -m unittest discover -s tests -p 'test_postgres_inventory.py' -v
       - name: Create clean database for SQLite import test
         env:
           PGPASSWORD: postgres
