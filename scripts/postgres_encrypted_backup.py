@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import hmac
 import os
+import re
 import stat
 import subprocess
 import tempfile
@@ -32,9 +33,12 @@ def _private_directory(path: Path) -> None:
 
 
 def _identity_file(value: str | Path) -> Path:
-    identity = Path(value).expanduser().resolve()
-    if not identity.is_file():
-        raise FileNotFoundError("age identity file is missing")
+    supplied = Path(value).expanduser()
+    if supplied.is_symlink():
+        raise PermissionError("age identity file must not be a symbolic link")
+    identity = supplied.resolve()
+    if not identity.is_file() or not stat.S_ISREG(identity.stat().st_mode):
+        raise FileNotFoundError("age identity file is missing or is not a regular file")
     if identity.stat().st_mode & 0o077:
         raise PermissionError("age identity file must not be accessible by group or others")
     return identity
@@ -50,9 +54,12 @@ def backup(dsn: str, output: str | Path, *, recipient: str) -> Path:
     if target.exists() or sidecar.exists():
         raise FileExistsError("refusing to overwrite an existing encrypted backup or checksum")
 
+    published_archive = False
     with tempfile.TemporaryDirectory(prefix=".ast-age-", dir=target.parent) as work:
-        plain = Path(work) / "database.dump"
-        encrypted = Path(work) / "database.dump.age"
+        work_dir = Path(work)
+        plain = work_dir / "database.dump"
+        encrypted = work_dir / "database.dump.age"
+        side_tmp = work_dir / "database.dump.age.sha256"
         subprocess.run(
             ["pg_dump", "--format=custom", "--no-owner", "--no-acl",
              "--compress=6", "--file", str(plain)],
@@ -67,15 +74,22 @@ def backup(dsn: str, output: str | Path, *, recipient: str) -> Path:
             raise RuntimeError("age did not produce a non-empty encrypted archive")
         encrypted.chmod(stat.S_IRUSR | stat.S_IWUSR)
         digest = _digest(encrypted)
-        encrypted.replace(target)
-        side_tmp = sidecar.with_name(sidecar.name + ".partial")
+        side_tmp.write_text(digest + "  " + target.name + "\n", encoding="ascii")
+        side_tmp.chmod(stat.S_IRUSR | stat.S_IWUSR)
         try:
-            side_tmp.write_text(digest + "  " + target.name + "\n", encoding="ascii")
-            side_tmp.chmod(stat.S_IRUSR | stat.S_IWUSR)
-            side_tmp.replace(sidecar)
-        finally:
-            if side_tmp.exists():
-                side_tmp.unlink()
+            # Hard-link publication is atomic and fails rather than replacing an
+            # existing path, including when two backup jobs race.
+            os.link(encrypted, target)
+            published_archive = True
+            os.link(side_tmp, sidecar)
+        except FileExistsError:
+            if published_archive:
+                target.unlink(missing_ok=True)
+            raise FileExistsError("refusing to overwrite an existing encrypted backup or checksum")
+        except Exception:
+            if published_archive:
+                target.unlink(missing_ok=True)
+            raise
     return target
 
 
@@ -85,7 +99,10 @@ def verify(backup_path: str | Path, *, identity_file: str | Path) -> Path:
     if not target.is_file() or not sidecar.is_file():
         raise FileNotFoundError("encrypted backup or SHA-256 sidecar is missing")
     fields = sidecar.read_text(encoding="ascii").split()
-    if not fields or not hmac.compare_digest(_digest(target), fields[0]):
+    if (len(fields) != 2 or not re.fullmatch(r"[0-9a-f]{64}", fields[0])
+            or fields[1] != target.name):
+        raise ValueError("encrypted backup SHA-256 sidecar is malformed or names a different archive")
+    if not hmac.compare_digest(_digest(target), fields[0]):
         raise ValueError("encrypted backup SHA-256 verification failed")
     identity = _identity_file(identity_file)
     with tempfile.TemporaryDirectory(prefix=".ast-verify-", dir=target.parent) as work:
