@@ -126,7 +126,7 @@ def reschedule(user_id, organization_id, outbox_id, lease_token, error,
                SET status=CASE WHEN attempts >= %s THEN 'dead' ELSE 'pending' END,
                    available_at=now()+(%s * interval '1 second'),
                    last_error=%s,updated_at=now(),lease_token=NULL,leased_until=NULL
-               WHERE id=%s AND status='processing' AND lease_token=%s
+               WHERE id=%s AND status='processing' AND lease_token=%s AND leased_until>now()
                RETURNING id,status""",
             (int(max_attempts), delay_seconds, str(error)[:2000],
              int(outbox_id), str(UUID(str(lease_token)))),
