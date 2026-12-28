@@ -23,7 +23,16 @@ sudo systemctl status ast-postgres-outbox
 journalctl -u ast-postgres-outbox -f
 ```
 
-The current worker authenticates using an active PostgreSQL user/session epoch and analyst/admin membership. It is not yet a distinct non-human service-principal model; do not use a human administrator for unattended production operation.
+The worker now authenticates using a tenant-bound non-human service principal. Create separate least-privilege identities for the outbox worker and scheduler using a privileged migration connection:
+
+```sh
+AST_DATABASE_MIGRATOR_URL="$AST_DATABASE_MIGRATOR_URL" \
+  python -m scripts.postgres_service_identity create --name outbox-worker --organization-id "$ORG_UUID"
+AST_DATABASE_MIGRATOR_URL="$AST_DATABASE_MIGRATOR_URL" \
+  python -m scripts.postgres_service_identity create --name tenant-scheduler --organization-id "$ORG_UUID"
+```
+
+Each command prints a high-entropy token once. Put the outbox token in a protected secret file named `AST_WORKER_TOKEN` and the scheduler token in `AST_SCHEDULER_TOKEN`; never save the output in source control or ordinary logs. The service identity is bound to one organization and its analyst membership. Revoke it with `python -m scripts.postgres_service_identity revoke --id "$PRINCIPAL_UUID"` using the migration DSN. Revocation also disables its backing non-interactive user and invalidates its session epoch.
 
 ## Provider credential names
 
@@ -55,9 +64,9 @@ For a release rollback, stop writers, preserve a fresh backup, redeploy the last
 
 ## Remaining acceptance work
 
-- Replace the current tenant user identity with a dedicated non-human service-principal schema and service authentication.
+- Bind and rotate the newly implemented service-principal tokens in the deployment secret manager, then validate revocation and restart behavior in staging.
 - Review/migrate any remaining report/PDF/download routes and user-administration operations outside the PostgreSQL adapter before declaring the entire Flask surface complete. SQLite remains an explicit legacy backend; do not mix SQLite persistence into PostgreSQL requests.
-- Migrate scheduler and worker execution to the dedicated service identity.
+- Validate scheduler and worker execution using separate service principals and enforce dedicated least-privilege DB grants in staging.
 - Bind a concrete cloud secret-manager provider and IAM/workload identity in the target environment. The file-mount contract is implemented; cloud account credentials are not embedded.
 - Validate SMTP, Jira and ServiceNow credentials in isolated staging, including create/reconcile behavior, cross-tenant denial, worker restart and credential rotation.
-- Rehearse encrypted/offsite backup retention, restore, migration and rollback in staging. The CLI currently produces an unencrypted archive; store it only on encrypted storage or wrap it with the organization's approved encryption tooling. Capture RPO/RTO, backup age, restore duration and validation output.
+- Rehearse encrypted/offsite backup retention, restore, migration and rollback in staging. The CLI currently produces an unencrypted archive; store it only on encrypted storage or wrap it with the organization's approved encryption tooling. Run migration and rollback rehearsal in staging with the approved migration role (migration 0007 requires a superuser or BYPASSRLS owner for its SECURITY DEFINER membership helper). Capture RPO/RTO, backup age, restore duration and validation output.
