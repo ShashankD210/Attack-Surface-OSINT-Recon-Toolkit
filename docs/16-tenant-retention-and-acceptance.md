@@ -68,3 +68,21 @@ python -m scripts.postgres_offsite_backup verify-remote \
 ```
 
 The adapter verifies the local archive before upload, uses rclone's immutable-copy option to avoid replacing existing remote objects, downloads the remote ciphertext and sidecar to a private temporary directory, and runs the age identity plus `pg_restore --list` verification against that remote copy. It never uploads a plaintext dump. The rclone configuration, remote IAM, object lock/immutability, lifecycle expiry, cross-region replication and recovery-key escrow remain deployment-owned and must be validated with the selected storage provider. This is an integration capability, not evidence that an offsite target is configured or that a retention policy is active.
+
+
+## External provider and SMTP preflight
+
+Once sandbox credentials are mounted, run the read-only provider identity checks against the dedicated Jira/ServiceNow test instances and SMTP sandbox:
+
+```sh
+python -m scripts.external_service_preflight --provider all --confirm-sandbox
+```
+
+This checks Jira's current-user endpoint, ServiceNow's read-only user-table endpoint, and SMTP TLS/authentication. It does not create tickets or send mail. To send one explicit SMTP test to a controlled staging mailbox, use:
+
+```sh
+python -m scripts.external_service_preflight --provider smtp \
+  --confirm-sandbox --send-test-email --recipient "$AST_STAGING_MAILBOX"
+```
+
+The SMTP delivery result means the SMTP server accepted the message, not that the recipient inbox or downstream delivery was verified. The script prints only status/error types and never prints credential values. Provider create/reconcile tests still require the existing mocked CI contract suite plus an approved sandbox work item and live correlation lookup; no provider calls are made by CI.
