@@ -11,7 +11,10 @@ import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from .postgres_store import connect
+try:
+    from .postgres_store import connect
+except ImportError:
+    from postgres_store import connect
 
 
 def get_user(username, dsn=None):

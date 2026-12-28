@@ -92,6 +92,10 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_postgres_outbox.py' -v
       - name: Test PostgreSQL outbox worker orchestration
         run: python -m unittest discover -s tests -p 'test_postgres_outbox_worker.py' -v
+      - name: Test PostgreSQL Flask tenant runtime adapter
+        run: python -m unittest discover -s tests -p 'test_postgres_web_platform.py' -v
+      - name: Test web backend dispatch guard
+        run: python -m unittest discover -s tests -p 'test_web_backend_guard.py' -v
       - name: Create clean database for SQLite import test
         env:
           PGPASSWORD: postgres

@@ -33,6 +33,21 @@ class OutboxWorkerTests(unittest.TestCase):
         ack.assert_not_called()
         self.assertEqual(retry.call_args.kwargs["max_attempts"], 1)
 
+    def test_reconciliation_failure_is_dead_lettered_not_replayed(self):
+        def deliver(_):
+            raise AmbiguousProviderResult("response lost")
+        def reconcile(_):
+            raise RuntimeError("provider search unavailable")
+        with patch("scripts.postgres_outbox_worker.claim", return_value=[self.row]), \
+             patch("scripts.postgres_outbox_worker.mark_delivered") as ack, \
+             patch("scripts.postgres_outbox_worker.reschedule",
+                   return_value={"status": "dead"}) as retry:
+            result = run_once(3, "org", session_epoch=9,
+                              handlers={"jira": deliver}, reconcilers={"jira": reconcile})
+        self.assertEqual(result["dead_lettered"], 1)
+        ack.assert_not_called()
+        self.assertEqual(retry.call_args.kwargs["max_attempts"], 1)
+
     def test_transient_failure_is_rescheduled(self):
         def deliver(_): raise RuntimeError("temporary failure")
         with patch("scripts.postgres_outbox_worker.claim", return_value=[self.row]), patch("scripts.postgres_outbox_worker.mark_delivered") as ack, patch("scripts.postgres_outbox_worker.reschedule", return_value={"status": "pending"}) as retry:

@@ -58,6 +58,13 @@ def _validate_cookie_security():
 
 def create_app(config_path=None):
  load_dotenv()
+ backend=os.environ.get("AST_WEB_BACKEND","sqlite").strip().lower()
+ if backend=="postgres":
+  try:
+   from .postgres_web_platform import create_app as create_postgres_app
+  except ImportError:
+   from postgres_web_platform import create_app as create_postgres_app
+  return create_postgres_app(config_path)
  _validate_web_backend()
  cookie_secure=_validate_cookie_security()
  secret=os.environ.get("AST_WEB_SECRET_KEY")
