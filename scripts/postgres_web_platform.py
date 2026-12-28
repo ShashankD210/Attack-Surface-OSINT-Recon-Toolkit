@@ -481,6 +481,8 @@ def create_app(config_path=None):
         if user["role"] != "admin":
             abort(403)
         active_value = request.form.get("active")
+        if active_value is not None and active_value not in {"0", "1"}:
+            abort(400, "active must be 0 or 1")
         active = None if active_value is None else active_value == "1"
         role = request.form.get("role") or None
         email = request.form.get("email") if "email" in request.form else None
