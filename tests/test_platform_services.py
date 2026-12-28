@@ -6,11 +6,11 @@ from scripts.compare_scans import compare
 class WorkItemTests(unittest.TestCase):
  def test_sync_preserves_workflow_state(self):
   with tempfile.TemporaryDirectory() as d:
-   db=Path(d)/"platform.sqlite3";inv={"assets":[{"type":"hostname","value":"api.example.com","risk_score":75,"confidence":.9,"assessment":"high_review"}]}
+   db=Path(d)/"platform.sqlite3";inv={"target":"example.com","assets":[{"type":"hostname","value":"api.example.com","risk_score":75,"confidence":.9,"assessment":"high_review"}]}
    self.assertEqual(sync_work_items(inv,db)["created"],1)
    item=list_work_items(db)[0];update_work_item(item["id"],status="in_progress",assigned_to="secops",path=db)
    sync_work_items(inv,db);again=list_work_items(db)[0]
-   self.assertEqual(again["status"],"in_progress");self.assertEqual(again["assigned_to"],"secops")
+   self.assertEqual(again["status"],"in_progress");self.assertEqual(again["assigned_to"],"secops");self.assertEqual(again["target"],"example.com")
  def test_due_date_and_status_validation(self):
   with tempfile.TemporaryDirectory() as d:
    db=Path(d)/"platform.sqlite3";sync_work_items({"assets":[{"type":"host","value":"a.example","risk_score":50}]},db);item=list_work_items(db)[0]

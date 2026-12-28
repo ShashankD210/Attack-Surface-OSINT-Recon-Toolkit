@@ -14,22 +14,24 @@ def init_db(path=None):
  with connect(path) as db:
   db.executescript("""
   CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,username TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN ('admin','analyst','viewer')),active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,last_login TEXT);
-  CREATE TABLE IF NOT EXISTS work_items(id INTEGER PRIMARY KEY,asset_key TEXT UNIQUE NOT NULL,asset_type TEXT NOT NULL,asset_value TEXT NOT NULL,risk_score INTEGER NOT NULL,confidence REAL NOT NULL,assessment TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'new',assigned_to TEXT,due_date TEXT,notes TEXT NOT NULL DEFAULT '',first_seen TEXT NOT NULL,last_seen TEXT NOT NULL,updated_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS work_items(id INTEGER PRIMARY KEY,asset_key TEXT UNIQUE NOT NULL,target TEXT NOT NULL DEFAULT 'unknown',asset_type TEXT NOT NULL,asset_value TEXT NOT NULL,risk_score INTEGER NOT NULL,confidence REAL NOT NULL,assessment TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'new',assigned_to TEXT,due_date TEXT,notes TEXT NOT NULL DEFAULT '',first_seen TEXT NOT NULL,last_seen TEXT NOT NULL,updated_at TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS work_items_status_risk ON work_items(status,risk_score);
   CREATE TABLE IF NOT EXISTS audit_events(id INTEGER PRIMARY KEY,actor TEXT NOT NULL,action TEXT NOT NULL,object_type TEXT NOT NULL,object_id TEXT,details TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL);
   """)
-def asset_key(asset):return hashlib.sha256((str(asset.get("type",""))+"|"+str(asset.get("value","")).strip().lower()).encode()).hexdigest()
+  columns={row[1] for row in db.execute("PRAGMA table_info(work_items)")}
+  if "target" not in columns: db.execute("ALTER TABLE work_items ADD COLUMN target TEXT NOT NULL DEFAULT 'unknown'")
+def asset_key(asset,target="unknown"):return hashlib.sha256((str(target)+"|"+str(asset.get("type",""))+"|"+str(asset.get("value","")).strip().lower()).encode()).hexdigest()
 def audit(actor,action,object_type,object_id=None,details=None,path=None):
  init_db(path)
  with connect(path) as db:db.execute("INSERT INTO audit_events(actor,action,object_type,object_id,details,created_at) VALUES(?,?,?,?,?,?)",(actor,action,object_type,str(object_id) if object_id is not None else None,json.dumps(details or {},ensure_ascii=False),now()))
 def sync_work_items(inventory,path=None):
- init_db(path);created=refreshed=0
+ init_db(path);created=refreshed=0;target=str(inventory.get("target","unknown"))
  with connect(path) as db:
   for asset in inventory.get("assets",[]):
    score=int(asset.get("risk_score",0))
    if score<40:continue
-   stamp=now();key=asset_key(asset)
-   cur=db.execute("""INSERT OR IGNORE INTO work_items(asset_key,asset_type,asset_value,risk_score,confidence,assessment,status,first_seen,last_seen,updated_at) VALUES(?,?,?,?,?,?,'new',?,?,?)""",(key,str(asset.get("type","unknown")),str(asset.get("value","")),score,float(asset.get("confidence",0)),str(asset.get("assessment","needs_review")),stamp,stamp,stamp))
+   stamp=now();key=asset_key(asset,target)
+   cur=db.execute("""INSERT OR IGNORE INTO work_items(asset_key,target,asset_type,asset_value,risk_score,confidence,assessment,status,first_seen,last_seen,updated_at) VALUES(?,?,?,?,?,?,?,'new',?,?,?)""",(key,target,str(asset.get("type","unknown")),str(asset.get("value","")),score,float(asset.get("confidence",0)),str(asset.get("assessment","needs_review")),stamp,stamp,stamp))
    if cur.rowcount:created+=1
    else:
     db.execute("UPDATE work_items SET risk_score=?,confidence=?,assessment=?,last_seen=?,updated_at=? WHERE asset_key=?",(score,float(asset.get("confidence",0)),str(asset.get("assessment","needs_review")),stamp,stamp,key));refreshed+=1

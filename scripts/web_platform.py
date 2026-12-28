@@ -19,8 +19,8 @@ PAGE="""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="v
 {% with messages=get_flashed_messages() %}{% for message in messages %}<div class="flash">{{ message }}</div>{% endfor %}{% endwith %}
 <div class="grid"><div class="card"><div class="num">{{ assets|length }}</div><div class="muted">Assets in latest inventory</div></div><div class="card"><div class="num">{{ scans|length }}</div><div class="muted">Recent scans</div></div><div class="card"><div class="num">{{ open_items }}</div><div class="muted">Open remediation items</div></div><div class="card"><div class="num">{{ high_items }}</div><div class="muted">High priority items</div></div></div>
 <section><h2>Recent scans</h2><div class="wrap"><table><tr><th>Target</th><th>Started</th><th>Status</th><th>Mode</th><th>Assets</th></tr>{% for s in scans %}<tr><td>{{ s.target }}</td><td>{{ s.started_at }}</td><td>{{ s.status }}</td><td>{{ s.mode }}</td><td>{{ s.asset_count }}</td></tr>{% else %}<tr><td colspan="5">No scan history yet.</td></tr>{% endfor %}</table></div></section>
-<section><h2>Remediation work queue</h2><p class="muted">Heuristic candidate findings require human validation. Changes are audited.</p><div class="wrap"><table><tr><th>Asset</th><th>Risk</th><th>Confidence</th><th>Status</th><th>Owner</th><th>Due</th><th>Update</th></tr>
-{% for item in items %}<tr><td>{{ item.asset_type }} · {{ item.asset_value }}</td><td>{{ item.risk_score }}</td><td>{{ item.confidence }}</td><td>{{ item.status }}</td><td>{{ item.assigned_to or '—' }}</td><td>{{ item.due_date or '—' }}</td><td>{% if user.role != 'viewer' %}<form method="post" action="{{ url_for('update_item',item_id=item.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><select name="status">{% for st in statuses %}<option value="{{ st }}" {% if st==item.status %}selected{% endif %}>{{ st }}</option>{% endfor %}</select><input name="assigned_to" placeholder="Owner" value="{{ item.assigned_to or '' }}"><input name="due_date" type="date" value="{{ item.due_date or '' }}"><button>Save</button></form>{% else %}Read only{% endif %}</td></tr>{% else %}<tr><td colspan="7">No tracked work items yet.</td></tr>{% endfor %}</table></div></section>
+<section><h2>Remediation work queue</h2><p class="muted">Heuristic candidate findings require human validation. Changes are audited.</p><div class="wrap"><table><tr><th>Target</th><th>Asset</th><th>Risk</th><th>Confidence</th><th>Status</th><th>Owner</th><th>Due</th><th>Update</th></tr>
+{% for item in items %}<tr><td>{{ item.target }}</td><td>{{ item.asset_type }} · {{ item.asset_value }}</td><td>{{ item.risk_score }}</td><td>{{ item.confidence }}</td><td>{{ item.status }}</td><td>{{ item.assigned_to or '—' }}</td><td>{{ item.due_date or '—' }}</td><td>{% if user.role != 'viewer' %}<form method="post" action="{{ url_for('update_item',item_id=item.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><select name="status">{% for st in statuses %}<option value="{{ st }}" {% if st==item.status %}selected{% endif %}>{{ st }}</option>{% endfor %}</select><input name="assigned_to" placeholder="Owner" value="{{ item.assigned_to or '' }}"><input name="due_date" type="date" value="{{ item.due_date or '' }}"><button>Save</button></form>{% else %}Read only{% endif %}</td></tr>{% else %}<tr><td colspan="8">No tracked work items yet.</td></tr>{% endfor %}</table></div></section>
 <section><h2>Latest inventory</h2><div class="wrap"><table><tr><th>Type</th><th>Asset</th><th>Risk</th><th>Confidence</th><th>Assessment</th></tr>{% for asset in assets[:100] %}<tr><td>{{ asset.type }}</td><td>{{ asset.value }}</td><td>{{ asset.risk_score }}</td><td>{{ asset.confidence }}</td><td>{{ asset.assessment }}</td></tr>{% else %}<tr><td colspan="5">No inventory found.</td></tr>{% endfor %}</table></div></section>
 </main></body></html>"""
 LOGIN="""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ASM Sign in</title><style>body{font:16px system-ui;background:#10141d;color:#edf2fa;display:grid;place-items:center;min-height:100vh}.box{background:#1a2230;padding:28px;border-radius:10px;width:min(360px,90vw)}input,button{box-sizing:border-box;width:100%;padding:11px;margin:8px 0;border-radius:6px;border:1px solid #526079;background:#101722;color:white}button{background:#31538a;cursor:pointer}</style><div class="box"><h1>ASM Operations</h1><p>Sign in to your workspace.</p>{% with messages=get_flashed_messages() %}{% for m in messages %}<p>{{ m }}</p>{% endfor %}{% endwith %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="username" autocomplete="username" required placeholder="Username"><input name="password" type="password" autocomplete="current-password" required placeholder="Password"><button>Sign in</button></form></div></html>"""
@@ -51,7 +51,7 @@ def create_app(config_path=None):
    @wraps(fn)
    @login_required
    def wrapped(*args,**kwargs):
-    if request.asm_user["role"] not in roles:abort(403)
+    if g.asm_user["role"] not in roles:abort(403)
     return fn(*args,**kwargs)
    return wrapped
   return deco
@@ -76,11 +76,11 @@ def create_app(config_path=None):
  @app.post("/logout")
  @login_required
  def logout():
-  audit(request.asm_user["username"],"logout","user",request.asm_user["id"],path=db_path);session.clear();return redirect(url_for("login"))
+  audit(g.asm_user["username"],"logout","user",g.asm_user["id"],path=db_path);session.clear();return redirect(url_for("login"))
  @app.get("/")
  @login_required
  def dashboard():
-  user=request.asm_user;scans=ScanHistory(history_path).list_scans(limit=20);items=list_work_items(db_path,limit=200)
+  user=g.asm_user;scans=ScanHistory(history_path).list_scans(limit=20);items=list_work_items(db_path,limit=200)
   try:
    import json
    inventory=json.loads(inventory_path.read_text(encoding="utf-8"));assets=inventory.get("assets",[])
@@ -91,9 +91,9 @@ def create_app(config_path=None):
  @app.post("/work-items/<int:item_id>")
  @login_required
  def update_item(item_id):
-  if request.asm_user["role"] not in ("admin","analyst"):abort(403)
+  if g.asm_user["role"] not in ("admin","analyst"):abort(403)
   try:update_work_item(item_id,status=request.form.get("status"),assigned_to=request.form.get("assigned_to"),
-   due_date=request.form.get("due_date"),actor=request.asm_user["username"],path=db_path)
+   due_date=request.form.get("due_date"),actor=g.asm_user["username"],path=db_path)
   except (ValueError,LookupError) as exc:abort(400,str(exc))
   flash("Work item updated.");return redirect(url_for("dashboard"))
  return app
