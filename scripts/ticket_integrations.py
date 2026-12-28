@@ -44,6 +44,8 @@ def _save(provider, item_id, external_id, external_url, path=None):
     with connect(path) as db:
         db.execute("INSERT INTO integration_links(provider,work_item_id,external_id,external_url,created_at) VALUES(?,?,?,?,?)",
                    (provider, int(item_id), str(external_id), external_url, now()))
+        db.execute("UPDATE integration_attempts SET status='created',updated_at=? WHERE provider=? AND work_item_id=?",
+                   (now(), provider, int(item_id)))
     audit("integration:" + provider, "ticket_created", "work_item", item_id,
           {"provider": provider, "external_id": str(external_id), "external_url": external_url}, path)
 
