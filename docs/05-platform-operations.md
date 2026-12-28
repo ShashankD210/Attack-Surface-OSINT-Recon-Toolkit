@@ -7,7 +7,7 @@ Initialize the platform DB and create users with `scripts/web_platform.py create
 - **analyst:** view scans and update remediation work items.
 - **viewer:** read-only access.
 
-Passwords are hashed using Werkzeug's password hashing implementation. The web console requires `AST_WEB_SECRET_KEY` (at least 32 characters), uses HTTP-only/SameSite cookies, CSRF protection and security response headers. It binds to localhost by default. For remote use, put it behind HTTPS, set `AST_COOKIE_SECURE=1`, use a strong unique secret and restrict inbound access. Rotate secrets and disable departed users operationally.
+Passwords are hashed using Werkzeug's password hashing implementation. Sign-in failures and password-reset requests use separate hashed-identity throttles, so reset traffic cannot lock out sign-in. The web console requires `AST_WEB_SECRET_KEY` (at least 32 characters), uses HTTP-only/SameSite cookies, CSRF protection and security response headers. It binds to localhost by default. For remote use, put it behind HTTPS, set `AST_COOKIE_SECURE=1`, use a strong unique secret and restrict inbound access. Rotate secrets and disable departed users operationally.
 
 ## Historical inventory and change tracking
 

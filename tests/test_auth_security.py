@@ -10,7 +10,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from scripts.platform_services import create_user, connect
 from scripts.auth_security import (
     clear_login_failures, consume_password_reset, enroll_totp,
-    issue_password_reset, login_is_locked, record_login_failure, verify_totp, verify_recovery_code,
+    issue_password_reset, login_is_locked, record_login_failure, password_reset_is_locked, record_password_reset_attempt, verify_totp, verify_recovery_code,
 )
 
 
@@ -33,6 +33,20 @@ class AuthenticationHardeningTests(unittest.TestCase):
         self.assertTrue(login_is_locked(identity, self.db))
         clear_login_failures(identity, self.db)
         self.assertFalse(login_is_locked(identity, self.db))
+
+    def test_password_reset_throttle_is_independent_from_login_throttle(self):
+        identity = "reset-identity-hash"
+        self.assertFalse(password_reset_is_locked(identity, self.db))
+        for _ in range(5):
+            record_password_reset_attempt(identity, self.db)
+        self.assertTrue(password_reset_is_locked(identity, self.db))
+        self.assertFalse(login_is_locked(identity, self.db),
+                         "password-reset requests must not lock sign-in")
+        with connect(self.db) as db:
+            login_rows = db.execute("SELECT COUNT(*) FROM login_attempts").fetchone()[0]
+            reset_rows = db.execute("SELECT COUNT(*) FROM password_reset_attempts").fetchone()[0]
+        self.assertEqual(login_rows, 0)
+        self.assertEqual(reset_rows, 1)
 
     def test_password_reset_token_is_single_use(self):
         with connect(self.db) as db:

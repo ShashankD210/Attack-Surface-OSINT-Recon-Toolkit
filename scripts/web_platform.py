@@ -9,11 +9,11 @@ from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash,generate_password_hash
 try:
  from .platform_services import audit,connect,create_user,init_db,list_work_items,update_work_item,STATUSES
- from .auth_security import init_auth_schema,login_is_locked,record_login_failure,clear_login_failures,issue_password_reset,consume_password_reset,enroll_totp,verify_totp,verify_recovery_code
+ from .auth_security import init_auth_schema,login_is_locked,record_login_failure,clear_login_failures,password_reset_is_locked,record_password_reset_attempt,issue_password_reset,consume_password_reset,enroll_totp,verify_totp,verify_recovery_code
  from .platform_core import ScanHistory,load_config,load_dotenv
 except ImportError:
  from platform_services import audit,connect,create_user,init_db,list_work_items,update_work_item,STATUSES
- from auth_security import init_auth_schema,login_is_locked,record_login_failure,clear_login_failures,issue_password_reset,consume_password_reset,enroll_totp,verify_totp,verify_recovery_code
+ from auth_security import init_auth_schema,login_is_locked,record_login_failure,clear_login_failures,password_reset_is_locked,record_password_reset_attempt,issue_password_reset,consume_password_reset,enroll_totp,verify_totp,verify_recovery_code
  from platform_core import ScanHistory,load_config,load_dotenv
 ROOT=Path(__file__).resolve().parents[1]
 try:
@@ -163,8 +163,8 @@ def create_app(config_path=None):
     hashlib.sha256(("reset-account:"+username.casefold()).encode()).hexdigest(),
     hashlib.sha256(("reset-source:"+source).encode()).hexdigest(),
    ]
-   if not any(login_is_locked(identity,db_path) for identity in reset_identities):
-    for identity in reset_identities:record_login_failure(identity,db_path)
+   if not any(password_reset_is_locked(identity,db_path) for identity in reset_identities):
+    for identity in reset_identities:record_password_reset_attempt(identity,db_path)
     with connect(db_path) as db:
      row=db.execute("SELECT id,email FROM users WHERE username=? AND active=1",(username,)).fetchone()
     if row and row["email"]:
