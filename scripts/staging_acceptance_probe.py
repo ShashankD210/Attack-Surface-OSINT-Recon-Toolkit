@@ -16,7 +16,7 @@ import urllib.request
 from collections import Counter
 from urllib.parse import urlsplit
 
-SAFE_PATHS = ("/healthz", "/login", "/dashboard", "/metrics")
+SAFE_PATHS = ("/healthz", "/login", "/dashboard", "/metrics", "/reports/inventory.pdf")
 SECURITY_HEADERS = (
     "X-Content-Type-Options",
     "X-Frame-Options",
@@ -77,7 +77,7 @@ def run(base_url: str, requests_count: int, concurrency: int, timeout: float) ->
     missing = sorted({header for item in results for header in item["missing_security_headers"]})
     health = [item for item in results if item["url"].endswith("/healthz")]
     health_failures = [item["status"] for item in health if item["status"] != 200]
-    protected = [item for item in results if item["url"].endswith(("/dashboard", "/metrics"))]
+    protected = [item for item in results if item["url"].endswith(("/dashboard", "/metrics", "/reports/inventory.pdf"))]
     unexpected_protected = [item["status"] for item in protected
                             if item["status"] not in {301, 302, 303, 401, 403}]
     return {
