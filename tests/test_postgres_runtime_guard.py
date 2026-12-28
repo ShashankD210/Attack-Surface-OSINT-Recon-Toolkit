@@ -19,6 +19,10 @@ class LegacyPipelineBackendGuardTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "tenant-bound service identity"):
                     require_legacy_pipeline_backend({"AST_WEB_BACKEND": backend})
 
+    def test_rejects_postgres_dsn_from_toml_configuration(self):
+        with self.assertRaisesRegex(RuntimeError, "authorized-target grant"):
+            require_legacy_pipeline_backend({}, platform_database="postgresql://db/app")
+
     def test_rejects_postgres_platform_database_dsn(self):
         for dsn in ("postgres://user@db/app", "postgresql://user@db/app"):
             with self.subTest(dsn=dsn):
