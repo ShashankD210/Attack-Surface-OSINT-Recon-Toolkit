@@ -136,9 +136,9 @@ class PostgresRepository:
                 raise PermissionError("organization admin role required")
             rows = db.execute(
                 """SELECT u.id,u.username,u.email,u.role,u.active,u.mfa_enabled,
-                          u.session_epoch,m.role AS organization_role
+                          u.session_epoch,m.role AS organization_role,m.active AS membership_active
                    FROM users u JOIN organization_memberships m ON m.user_id=u.id
-                   WHERE m.organization_id=%s AND m.active=TRUE
+                   WHERE m.organization_id=%s
                    ORDER BY u.username LIMIT %s""",
                 (membership["organization_id"], limit),
             ).fetchall()
