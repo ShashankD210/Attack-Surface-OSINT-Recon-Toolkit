@@ -110,3 +110,18 @@ jobs:
         env:
           AST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ast_import_test
         run: python -m unittest discover -s tests -p 'test_sqlite_migration.py' -v
+      - name: Rehearse PostgreSQL backup and restore on disposable CI database
+        env:
+          AST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ast_test
+          PGPASSWORD: postgres
+        run: |
+          pg_dump --version
+          pg_restore --version
+          install -d -m 0700 "$RUNNER_TEMP/ast-backups"
+          python -m scripts.postgres_backup backup --output "$RUNNER_TEMP/ast-backups/ast_test.dump"
+          python -m scripts.postgres_backup verify --backup "$RUNNER_TEMP/ast-backups/ast_test.dump"
+          createdb -h localhost -U postgres ast_restore_test
+          AST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/ast_restore_test \
+            python -m scripts.postgres_backup restore --backup "$RUNNER_TEMP/ast-backups/ast_test.dump" \
+            --confirm-target ast_restore_test --allow-destructive-restore
+          test "$(psql -h localhost -U postgres -d ast_restore_test -Atc 'SELECT count(*) FROM schema_migrations')" -gt 0
