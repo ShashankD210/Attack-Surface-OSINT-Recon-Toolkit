@@ -5,7 +5,7 @@ import uuid
 from unittest import skipUnless
 
 from scripts.postgres_store import connect, migrate, add_member
-from scripts.postgres_services import list_work_items, update_work_item, start_scan, list_scans
+from scripts.postgres_services import (list_work_items, update_work_item, start_scan, list_scans, finish_scan)
 
 APP_DSN = os.environ.get("AST_TEST_DATABASE_URL", "")
 MIGRATOR_DSN = os.environ.get("AST_DATABASE_URL", "")
@@ -83,6 +83,23 @@ class PostgresRuntimeServiceTests(unittest.TestCase):
                              status="resolved", dsn=APP_DSN)
         with self.assertRaises(PermissionError):
             list_work_items(self.user, self.org_b, dsn=APP_DSN)
+
+    def test_scan_lifecycle_is_terminal_once_and_tenant_scoped(self):
+        scan_id = start_scan(self.user, self.org_a, "allowed.example",
+                             "passive", dsn=APP_DSN)
+        finished = finish_scan(
+            self.user, self.org_a, scan_id, status="completed",
+            asset_count=3, risk_summary={"high": 1}, dsn=APP_DSN,
+        )
+        self.assertEqual(finished, scan_id)
+        rows = list_scans(self.user, self.org_a, dsn=APP_DSN)
+        scan = next(row for row in rows if row["scan_id"] == scan_id)
+        self.assertEqual(scan["status"], "completed")
+        self.assertEqual(scan["asset_count"], 3)
+        with self.assertRaises(LookupError):
+            finish_scan(self.user, self.org_a, scan_id, status="failed", dsn=APP_DSN)
+        with self.assertRaises(PermissionError):
+            finish_scan(self.user, self.org_b, scan_id, status="failed", dsn=APP_DSN)
 
     def test_scan_requires_tenant_target_grant(self):
         with self.assertRaises(PermissionError):
