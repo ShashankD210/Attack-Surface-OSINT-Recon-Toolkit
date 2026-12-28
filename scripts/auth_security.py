@@ -1,0 +1,121 @@
+"""Authentication hardening helpers: throttling, reset tokens and TOTP MFA."""
+import hashlib
+import secrets
+from datetime import datetime, timedelta, timezone
+
+from .platform_services import connect, init_db, now
+
+
+def _utc():
+    return datetime.now(timezone.utc)
+
+
+def init_auth_schema(path=None):
+    init_db(path)
+    with connect(path) as db:
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS login_attempts(
+          identity TEXT PRIMARY KEY, failures INTEGER NOT NULL,
+          window_started TEXT NOT NULL, locked_until TEXT
+        );
+        CREATE TABLE IF NOT EXISTS password_reset_tokens(
+          token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL,
+          expires_at TEXT NOT NULL, used_at TEXT,
+          FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+        """)
+        columns = {row[1] for row in db.execute("PRAGMA table_info(users)")}
+        if "mfa_secret" not in columns:
+            db.execute("ALTER TABLE users ADD COLUMN mfa_secret TEXT")
+        if "mfa_enabled" not in columns:
+            db.execute("ALTER TABLE users ADD COLUMN mfa_enabled INTEGER NOT NULL DEFAULT 0")
+
+
+def login_is_locked(identity, path=None, limit=5, window_minutes=15):
+    init_auth_schema(path)
+    with connect(path) as db:
+        row = db.execute("SELECT failures,window_started,locked_until FROM login_attempts WHERE identity=?", (identity,)).fetchone()
+        if not row:
+            return False
+        current = _utc()
+        if row["locked_until"]:
+            try:
+                if datetime.fromisoformat(row["locked_until"]) > current:
+                    return True
+            except ValueError:
+                pass
+        try:
+            started = datetime.fromisoformat(row["window_started"])
+        except ValueError:
+            started = current
+        if current - started > timedelta(minutes=window_minutes):
+            db.execute("DELETE FROM login_attempts WHERE identity=?", (identity,))
+            return False
+        return int(row["failures"]) >= limit
+
+
+def record_login_failure(identity, path=None, limit=5, window_minutes=15, lock_minutes=15):
+    init_auth_schema(path)
+    current = _utc()
+    with connect(path) as db:
+        row = db.execute("SELECT failures,window_started FROM login_attempts WHERE identity=?", (identity,)).fetchone()
+        try:
+            started = datetime.fromisoformat(row["window_started"]) if row else current
+        except ValueError:
+            started = current
+        failures = (int(row["failures"]) + 1) if row and current - started <= timedelta(minutes=window_minutes) else 1
+        if failures == 1:
+            started = current
+        locked_until = (current + timedelta(minutes=lock_minutes)).isoformat() if failures >= limit else None
+        db.execute("""INSERT INTO login_attempts(identity,failures,window_started,locked_until)
+          VALUES(?,?,?,?) ON CONFLICT(identity) DO UPDATE SET failures=excluded.failures,
+          window_started=excluded.window_started,locked_until=excluded.locked_until""",
+          (identity, failures, started.isoformat(), locked_until))
+
+
+def clear_login_failures(identity, path=None):
+    init_auth_schema(path)
+    with connect(path) as db:
+        db.execute("DELETE FROM login_attempts WHERE identity=?", (identity,))
+
+
+def issue_password_reset(user_id, path=None, ttl_minutes=30):
+    init_auth_schema(path)
+    token = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    expires = (_utc() + timedelta(minutes=ttl_minutes)).isoformat()
+    with connect(path) as db:
+        db.execute("UPDATE password_reset_tokens SET used_at=? WHERE user_id=? AND used_at IS NULL", (now(), int(user_id)))
+        db.execute("INSERT INTO password_reset_tokens(token_hash,user_id,expires_at) VALUES(?,?,?)",
+                   (digest, int(user_id), expires))
+    return token
+
+
+def consume_password_reset(token, new_password, hash_password, path=None):
+    if len(new_password) < 14:
+        raise ValueError("password must be at least 14 characters")
+    init_auth_schema(path)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    with connect(path) as db:
+        row = db.execute("SELECT user_id,expires_at,used_at FROM password_reset_tokens WHERE token_hash=?", (digest,)).fetchone()
+        if not row or row["used_at"] or datetime.fromisoformat(row["expires_at"]) <= _utc():
+            raise ValueError("invalid or expired reset token")
+        db.execute("UPDATE users SET password_hash=? WHERE id=?", (hash_password(new_password), row["user_id"]))
+        db.execute("UPDATE password_reset_tokens SET used_at=? WHERE token_hash=?", (now(), digest))
+        db.execute("DELETE FROM login_attempts WHERE identity IN (SELECT username FROM users WHERE id=?)", (row["user_id"],))
+
+
+def set_totp_secret(username, encrypted_secret, path=None):
+    init_auth_schema(path)
+    with connect(path) as db:
+        cur = db.execute("UPDATE users SET mfa_secret=?,mfa_enabled=1 WHERE username=? AND active=1",
+                         (encrypted_secret, username))
+        if not cur.rowcount:
+            raise LookupError("active user not found")
+
+
+def get_totp_secret(user_id, path=None):
+    init_auth_schema(path)
+    with connect(path) as db:
+        row = db.execute("SELECT mfa_secret,mfa_enabled FROM users WHERE id=? AND active=1", (user_id,)).fetchone()
+        return (row["mfa_secret"], bool(row["mfa_enabled"])) if row else (None, False)
