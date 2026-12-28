@@ -50,7 +50,7 @@ class TenantOutboxTests(unittest.TestCase):
 
     def test_enqueue_is_idempotent_and_claim_is_leased(self):
         first = enqueue(self.user, self.org, "jira", "42", "work-item-42",
-                        {"summary": "Review finding"}, dsn=APP_DSN)
+                        {"summary": "Review finding"}, session_epoch=0, dsn=APP_DSN)
         second = enqueue(self.user, self.org, "jira", "42", "work-item-42",
                          {"summary": "Review finding"}, dsn=APP_DSN)
         self.assertEqual(first["id"], second["id"])
