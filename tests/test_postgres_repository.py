@@ -54,5 +54,40 @@ class PostgresRepositoryTests(unittest.TestCase):
         self.assertEqual(args[1], ("verified-org", 500))
 
 
+    def test_reactivates_inactive_membership_without_hiding_target_user(self):
+        repository = PostgresRepository("postgresql://db/test")
+        db = MagicMock()
+        db.execute.return_value.fetchone.side_effect = [
+            {"role": "viewer", "active": False},
+            {"id": 9, "username": "bob", "email": None, "role": "viewer",
+             "active": True, "session_epoch": 0},
+        ]
+        context = MagicMock()
+        context.__enter__.return_value = (
+            db, {"id": 7}, {"organization_id": "verified-org", "role": "admin"})
+        context.__exit__.return_value = False
+        with patch.object(repository, "authenticated_transaction", return_value=context):
+            repository.update_user(7, 0, "client-org", 9, active=True)
+        update_call = next(call for call in db.execute.call_args_list
+                           if "UPDATE organization_memberships SET role=%s,active=%s" in call.args[0])
+        self.assertEqual(update_call.args[1], ("viewer", True, "verified-org", 9))
+
+    def test_cannot_remove_last_active_organization_admin(self):
+        repository = PostgresRepository("postgresql://db/test")
+        db = MagicMock()
+        db.execute.return_value.fetchone.side_effect = [
+            {"role": "admin", "active": True},
+            {"id": 7, "username": "alice", "email": None, "role": "admin",
+             "active": True, "session_epoch": 0},
+            {"n": 0},
+        ]
+        context = MagicMock()
+        context.__enter__.return_value = (
+            db, {"id": 7}, {"organization_id": "verified-org", "role": "admin"})
+        context.__exit__.return_value = False
+        with patch.object(repository, "authenticated_transaction", return_value=context):
+            with self.assertRaisesRegex(ValueError, "last organization admin"):
+                repository.update_user(7, 0, "verified-org", 7, role="viewer")
+
 if __name__ == "__main__":
     unittest.main()
