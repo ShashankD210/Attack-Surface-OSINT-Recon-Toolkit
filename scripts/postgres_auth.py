@@ -102,6 +102,9 @@ def clear_login_failures(identity, dsn=None):
 
 
 def issue_password_reset(user_id, *, ttl_minutes=30, dsn=None):
+    if (not isinstance(ttl_minutes, int) or isinstance(ttl_minutes, bool)
+            or not 1 <= ttl_minutes <= 1440):
+        raise ValueError("password-reset lifetime must be between 1 and 1440 minutes")
     token = secrets.token_urlsafe(32)
     digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
     with connect(dsn) as db:
@@ -173,8 +176,14 @@ def get_mfa_secret(user_id, dsn=None):
 
 
 def replace_recovery_codes(user_id, codes, dsn=None):
-    hashes = [hashlib.sha256(str(code).strip().encode("utf-8")).hexdigest()
-              for code in codes]
+    values = list(codes)
+    if not 1 <= len(values) <= 10:
+        raise ValueError("provide between 1 and 10 recovery codes")
+    if any(not isinstance(code, str) or not code.strip() for code in values):
+        raise ValueError("recovery codes must be non-empty strings")
+    normalized = [code.strip() for code in values]
+    hashes = [hashlib.sha256(code.encode("utf-8")).hexdigest()
+              for code in normalized]
     if len(hashes) != len(set(hashes)):
         raise ValueError("recovery codes must be unique")
     with connect(dsn) as db:
