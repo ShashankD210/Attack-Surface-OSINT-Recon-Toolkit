@@ -75,55 +75,55 @@ class PostgresRepository:
             user_id, session_epoch, organization_id, self.dsn
         )
 
-    def list_work_items(self, user_id, organization_id, **filters):
+    def list_work_items(self, user_id, session_epoch, organization_id, **filters):
         return postgres_services.list_work_items(
-            user_id, organization_id, dsn=self.dsn, **filters
+            user_id, organization_id, session_epoch=session_epoch, dsn=self.dsn, **filters
         )
 
-    def update_work_item(self, user_id, organization_id, item_id, **changes):
+    def update_work_item(self, user_id, session_epoch, organization_id, item_id, **changes):
         return postgres_services.update_work_item(
-            user_id, organization_id, item_id, dsn=self.dsn, **changes
+            user_id, organization_id, item_id, session_epoch=session_epoch, dsn=self.dsn, **changes
         )
 
-    def list_scans(self, user_id, organization_id, **filters):
+    def list_scans(self, user_id, session_epoch, organization_id, **filters):
         return postgres_services.list_scans(
-            user_id, organization_id, dsn=self.dsn, **filters
+            user_id, organization_id, session_epoch=session_epoch, dsn=self.dsn, **filters
         )
 
-    def start_scan(self, user_id, organization_id, target, mode, output_dir=None):
+    def start_scan(self, user_id, session_epoch, organization_id, target, mode, output_dir=None):
         return postgres_services.start_scan(
-            user_id, organization_id, target, mode, output_dir, self.dsn
+            user_id, organization_id, target, mode, output_dir, self.dsn, session_epoch=session_epoch
         )
 
-    def finish_scan(self, user_id, organization_id, scan_id, **result):
+    def finish_scan(self, user_id, session_epoch, organization_id, scan_id, **result):
         return postgres_services.finish_scan(
-            user_id, organization_id, scan_id, dsn=self.dsn, **result
+            user_id, organization_id, scan_id, session_epoch=session_epoch, dsn=self.dsn, **result
         )
 
-    def enqueue_integration(self, user_id, organization_id, provider,
+    def enqueue_integration(self, user_id, session_epoch, organization_id, provider,
                             aggregate_id, dedupe_key, payload, **options):
         return postgres_outbox.enqueue(
             user_id, organization_id, provider, aggregate_id, dedupe_key,
-            payload, dsn=self.dsn, **options
+            payload, session_epoch=session_epoch, dsn=self.dsn, **options
         )
 
-    def claim_integration_events(self, user_id, organization_id, **options):
+    def claim_integration_events(self, user_id, session_epoch, organization_id, **options):
         return postgres_outbox.claim(
-            user_id, organization_id, dsn=self.dsn, **options
+            user_id, organization_id, session_epoch=session_epoch, dsn=self.dsn, **options
         )
 
-    def mark_integration_delivered(self, user_id, organization_id, outbox_id,
+    def mark_integration_delivered(self, user_id, session_epoch, organization_id, outbox_id,
                                    lease_token, **result):
         return postgres_outbox.mark_delivered(
             user_id, organization_id, outbox_id, lease_token,
-            dsn=self.dsn, **result
+            session_epoch=session_epoch, dsn=self.dsn, **result
         )
 
-    def reschedule_integration(self, user_id, organization_id, outbox_id,
+    def reschedule_integration(self, user_id, session_epoch, organization_id, outbox_id,
                                lease_token, error, **options):
         return postgres_outbox.reschedule(
             user_id, organization_id, outbox_id, lease_token, error,
-            dsn=self.dsn, **options
+            session_epoch=session_epoch, dsn=self.dsn, **options
         )
 
     # Tenant-aware user administration. User creation and membership assignment

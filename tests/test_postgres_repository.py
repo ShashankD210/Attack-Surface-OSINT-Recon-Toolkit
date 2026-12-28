@@ -19,14 +19,14 @@ class PostgresRepositoryTests(unittest.TestCase):
     def test_tenant_service_calls_always_receive_repository_dsn(self):
         repository = PostgresRepository("postgresql://db/test")
         with patch("scripts.postgres_repository.postgres_services.list_work_items", return_value=[]) as listing:
-            self.assertEqual(repository.list_work_items(7, "org-id", limit=12), [])
-        listing.assert_called_once_with(7, "org-id", dsn="postgresql://db/test", limit=12)
+            self.assertEqual(repository.list_work_items(7, 0, "org-id", limit=12), [])
+        listing.assert_called_once_with(7, "org-id", session_epoch=0, dsn="postgresql://db/test", limit=12)
 
     def test_outbox_calls_always_receive_repository_dsn(self):
         repository = PostgresRepository("postgresql://db/test")
         with patch("scripts.postgres_repository.postgres_outbox.claim", return_value=[]) as claim:
-            repository.claim_integration_events(7, "org-id", limit=3)
-        claim.assert_called_once_with(7, "org-id", dsn="postgresql://db/test", limit=3)
+            repository.claim_integration_events(7, 0, "org-id", limit=3)
+        claim.assert_called_once_with(7, "org-id", session_epoch=0, dsn="postgresql://db/test", limit=3)
 
     def test_user_listing_requires_authenticated_session_and_admin_membership(self):
         repository = PostgresRepository("postgresql://db/test")

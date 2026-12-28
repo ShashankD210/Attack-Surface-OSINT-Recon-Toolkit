@@ -61,11 +61,11 @@ class PostgresRuntimeServiceTests(unittest.TestCase):
             ).fetchone()["id"]
 
     def test_work_items_are_scoped_and_mutations_audited(self):
-        rows = list_work_items(self.user, self.org_a, dsn=APP_DSN)
+        rows = list_work_items(self.user, self.org_a, session_epoch=0, dsn=APP_DSN)
         self.assertEqual([row["target"] for row in rows], ["allowed.example"])
         changed = update_work_item(
             self.user, self.org_a, self.item_a, status="in_progress",
-            note="triaged", dsn=APP_DSN,
+            note="triaged", session_epoch=0, dsn=APP_DSN,
         )
         self.assertEqual(changed["status"], "in_progress")
         with connect(MIGRATOR_DSN) as db:
@@ -80,41 +80,41 @@ class PostgresRuntimeServiceTests(unittest.TestCase):
     def test_work_item_assignment_can_be_explicitly_cleared(self):
         assigned = update_work_item(
             self.user, self.org_a, self.item_a,
-            assigned_to="  analyst@example.com  ", dsn=APP_DSN,
+            assigned_to="  analyst@example.com  ", session_epoch=0, dsn=APP_DSN,
         )
         self.assertEqual(assigned["assigned_to"], "analyst@example.com")
         cleared = update_work_item(
-            self.user, self.org_a, self.item_a, assigned_to="   ", dsn=APP_DSN,
+            self.user, self.org_a, self.item_a, assigned_to="   ", session_epoch=0, dsn=APP_DSN,
         )
         self.assertIsNone(cleared["assigned_to"])
         unchanged = update_work_item(
-            self.user, self.org_a, self.item_a, status="in_progress", dsn=APP_DSN,
+            self.user, self.org_a, self.item_a, status="in_progress", session_epoch=0, dsn=APP_DSN,
         )
         self.assertIsNone(unchanged["assigned_to"])
 
     def test_foreign_tenant_item_is_not_visible_or_mutable(self):
         with self.assertRaises(LookupError):
             update_work_item(self.user, self.org_a, self.item_b,
-                             status="resolved", dsn=APP_DSN)
+                             status="resolved", session_epoch=0, dsn=APP_DSN)
         with self.assertRaises(PermissionError):
-            list_work_items(self.user, self.org_b, dsn=APP_DSN)
+            list_work_items(self.user, self.org_b, session_epoch=0, dsn=APP_DSN)
 
     def test_scan_lifecycle_is_terminal_once_and_tenant_scoped(self):
         scan_id = start_scan(self.user, self.org_a, "allowed.example",
-                             "passive", dsn=APP_DSN)
+                             "passive", session_epoch=0, dsn=APP_DSN)
         finished = finish_scan(
             self.user, self.org_a, scan_id, status="completed",
-            asset_count=3, risk_summary={"high": 1}, dsn=APP_DSN,
+            asset_count=3, risk_summary={"high": 1}, session_epoch=0, dsn=APP_DSN,
         )
         self.assertEqual(finished, scan_id)
-        rows = list_scans(self.user, self.org_a, dsn=APP_DSN)
+        rows = list_scans(self.user, self.org_a, session_epoch=0, dsn=APP_DSN)
         scan = next(row for row in rows if row["scan_id"] == scan_id)
         self.assertEqual(scan["status"], "completed")
         self.assertEqual(scan["asset_count"], 3)
         with self.assertRaises(LookupError):
-            finish_scan(self.user, self.org_a, scan_id, status="failed", dsn=APP_DSN)
+            finish_scan(self.user, self.org_a, scan_id, status="failed", session_epoch=0, dsn=APP_DSN)
         with self.assertRaises(PermissionError):
-            finish_scan(self.user, self.org_b, scan_id, status="failed", dsn=APP_DSN)
+            finish_scan(self.user, self.org_b, scan_id, status="failed", session_epoch=0, dsn=APP_DSN)
 
     def test_viewer_can_read_but_cannot_mutate_or_start_scans(self):
         with connect(MIGRATOR_DSN) as db:
@@ -123,15 +123,15 @@ class PostgresRuntimeServiceTests(unittest.TestCase):
                    WHERE organization_id=%s AND user_id=%s""",
                 (self.org_a, self.user),
             )
-        rows = list_work_items(self.user, self.org_a, dsn=APP_DSN)
+        rows = list_work_items(self.user, self.org_a, session_epoch=0, dsn=APP_DSN)
         self.assertTrue(any(row["id"] == self.item_a for row in rows))
         with self.assertRaises(PermissionError):
             update_work_item(
-                self.user, self.org_a, self.item_a, status="resolved", dsn=APP_DSN,
+                self.user, self.org_a, self.item_a, status="resolved", session_epoch=0, dsn=APP_DSN,
             )
         with self.assertRaises(PermissionError):
             start_scan(
-                self.user, self.org_a, "allowed.example", "passive", dsn=APP_DSN,
+                self.user, self.org_a, "allowed.example", "passive", session_epoch=0, dsn=APP_DSN,
             )
 
     def test_admin_can_mutate_tenant_work_items(self):
@@ -142,17 +142,17 @@ class PostgresRuntimeServiceTests(unittest.TestCase):
                 (self.org_a, self.user),
             )
         changed = update_work_item(
-            self.user, self.org_a, self.item_a, status="in_progress", dsn=APP_DSN,
+            self.user, self.org_a, self.item_a, status="in_progress", session_epoch=0, dsn=APP_DSN,
         )
         self.assertEqual(changed["status"], "in_progress")
 
     def test_scan_requires_tenant_target_grant(self):
         with self.assertRaises(PermissionError):
             start_scan(self.user, self.org_a, "not-approved.example",
-                       "passive", dsn=APP_DSN)
+                       "passive", session_epoch=0, dsn=APP_DSN)
         scan_id = start_scan(self.user, self.org_a, "allowed.example",
-                             "passive", dsn=APP_DSN)
-        scans = list_scans(self.user, self.org_a, dsn=APP_DSN)
+                             "passive", session_epoch=0, dsn=APP_DSN)
+        scans = list_scans(self.user, self.org_a, session_epoch=0, dsn=APP_DSN)
         self.assertIn(scan_id, [row["scan_id"] for row in scans])
 
 
