@@ -50,5 +50,37 @@ class PostgresTenantTests(unittest.TestCase):
                     VALUES(%s,%s,'b.example','hostname','b.example',50,.9,'review',now(),now(),now())""",
                     (b, "blocked-" + suffix))
 
+
+    def test_org_admin_can_manage_only_own_tenant_memberships(self):
+        suffix = uuid.uuid4().hex[:12]
+        with connect(MIGRATOR_DSN) as db:
+            admin = db.execute("""INSERT INTO users(username,password_hash,role)
+                VALUES(%s,%s,'admin') RETURNING id""", ("tenant-admin-" + suffix, "hash")).fetchone()["id"]
+            member = db.execute("""INSERT INTO users(username,password_hash,role)
+                VALUES(%s,%s,'viewer') RETURNING id""", ("tenant-member-" + suffix, "hash")).fetchone()["id"]
+            org_a = db.execute("INSERT INTO organizations(slug,display_name) VALUES(%s,'Admin A') RETURNING id",
+                               ("admin-a-" + suffix,)).fetchone()["id"]
+            org_b = db.execute("INSERT INTO organizations(slug,display_name) VALUES(%s,'Admin B') RETURNING id",
+                               ("admin-b-" + suffix,)).fetchone()["id"]
+            add_member(db, org_a, admin, "admin")
+            add_member(db, org_a, member, "viewer")
+            add_member(db, org_b, member, "analyst")
+
+        with tenant_connection(admin, org_a, APP_DSN) as (db, _):
+            rows = db.execute(
+                "SELECT user_id,role FROM organization_memberships WHERE organization_id=%s",
+                (str(org_a),)).fetchall()
+            self.assertEqual({int(row["user_id"]) for row in rows}, {int(admin), int(member)})
+            db.execute(
+                "UPDATE organization_memberships SET role='analyst' WHERE organization_id=%s AND user_id=%s",
+                (str(org_a), int(member)))
+            self.assertEqual(db.execute(
+                "SELECT role FROM organization_memberships WHERE organization_id=%s AND user_id=%s",
+                (str(org_a), int(member))).fetchone()["role"], "analyst")
+            # RLS must not reveal the same user's membership in another tenant.
+            self.assertEqual(db.execute(
+                "SELECT count(*) AS n FROM organization_memberships WHERE organization_id=%s",
+                (str(org_b),)).fetchone()["n"], 0)
+
 if __name__ == "__main__":
     unittest.main()
