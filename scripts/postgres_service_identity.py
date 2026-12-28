@@ -26,7 +26,20 @@ def authenticate_service_principal(token: str, dsn=None):
                WHERE sp.token_hash=%s AND sp.active=TRUE AND u.active=TRUE""",
             (digest,),
         ).fetchone()
-        return dict(row) if row else None
+        if not row:
+            return None
+        db.execute("SELECT set_config('app.current_user_id',%s,true)",
+                   (str(row["user_id"]),))
+        membership = db.execute(
+            """SELECT m.role FROM organization_memberships m
+               JOIN organizations o ON o.id=m.organization_id
+               WHERE m.organization_id=%s AND m.user_id=%s
+                 AND m.active=TRUE AND o.active=TRUE""",
+            (str(row["organization_id"]), int(row["user_id"])),
+        ).fetchone()
+        if not membership or membership["role"] not in {"admin", "analyst"}:
+            return None
+        return dict(row)
 
 
 def create_service_principal(name: str, organization_id: str, dsn=None):
