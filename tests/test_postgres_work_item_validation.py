@@ -1,6 +1,6 @@
 """Database-independent validation tests for PostgreSQL work-item updates."""
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from scripts.postgres_services import _validate_work_item_update, update_work_item
 
@@ -53,8 +53,9 @@ class PostgresWorkItemValidationTests(unittest.TestCase):
         updated = dict(existing, assigned_to=None)
         with patch("scripts.postgres_services.tenant_connection") as connect, \
              patch("scripts.postgres_services._audit"):
-            db = connect.return_value.__enter__.return_value[0]
-            db.execute.side_effect = [existing, updated]
+            db = MagicMock()
+            connect.return_value.__enter__.return_value = (db, {"role": "admin"})
+            db.execute.return_value.fetchone.side_effect = [existing, updated]
             result = update_work_item(1, "org", 1, assigned_to="   ")
             self.assertIsNone(result["assigned_to"])
             update_params = db.execute.call_args_list[1][0][1]
@@ -68,8 +69,9 @@ class PostgresWorkItemValidationTests(unittest.TestCase):
         updated = dict(existing)
         with patch("scripts.postgres_services.tenant_connection") as connect, \
              patch("scripts.postgres_services._audit"):
-            db = connect.return_value.__enter__.return_value[0]
-            db.execute.side_effect = [existing, updated]
+            db = MagicMock()
+            connect.return_value.__enter__.return_value = (db, {"role": "admin"})
+            db.execute.return_value.fetchone.side_effect = [existing, updated]
             update_work_item(1, "org", 1, status="in_progress")
             update_params = db.execute.call_args_list[1][0][1]
             self.assertEqual(update_params[1], "analyst@example.com")
