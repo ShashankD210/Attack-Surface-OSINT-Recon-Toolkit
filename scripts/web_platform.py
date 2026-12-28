@@ -143,13 +143,33 @@ def main():
  p=argparse.ArgumentParser(description="Manage ASM web users and serve the authenticated console")
  sub=p.add_subparsers(dest="command",required=True);sub.add_parser("init-db")
  u=sub.add_parser("create-user");u.add_argument("--username",required=True);u.add_argument("--role",choices=["admin","analyst","viewer"],default="viewer")
+ m=sub.add_parser("mfa-enroll");m.add_argument("--username",required=True)
+ sub.add_parser("mfa-key")
+ rt=sub.add_parser("password-reset-token");rt.add_argument("--username",required=True)
+ sub.add_parser("password-reset")
  s=sub.add_parser("serve");s.add_argument("--config");a=p.parse_args();db=os.environ.get("AST_PLATFORM_DB","reports/platform.sqlite3")
- if a.command=="init-db":init_db(db);print("Initialized platform database.")
+ if a.command=="init-db":init_auth_schema(db);print("Initialized platform and authentication databases.")
  elif a.command=="create-user":
   import getpass
   pw=getpass.getpass("New password (minimum 14 characters): ");confirm=getpass.getpass("Confirm password: ")
   if pw!=confirm:p.error("passwords do not match")
   create_user(a.username,pw,generate_password_hash,a.role,db);print("Created "+a.role+" user "+a.username)
+ elif a.command=="mfa-key":
+  from cryptography.fernet import Fernet
+  print(Fernet.generate_key().decode())
+ elif a.command=="mfa-enroll":
+  try:print("Add this provisioning URI to an authenticator app:\\n"+enroll_totp(a.username,db))
+  except (RuntimeError,LookupError) as exc:p.error(str(exc))
+ elif a.command=="password-reset-token":
+  with connect(db) as conn:row=conn.execute("SELECT id FROM users WHERE username=? AND active=1",(a.username,)).fetchone()
+  if not row:p.error("active user not found")
+  print("Deliver this one-time token to the user through an approved secure channel (expires in 30 minutes):\\n"+issue_password_reset(row["id"],db))
+ elif a.command=="password-reset":
+  import getpass
+  token=getpass.getpass("One-time reset token: ");pw=getpass.getpass("New password (minimum 14 characters): ");confirm=getpass.getpass("Confirm new password: ")
+  if pw!=confirm:p.error("passwords do not match")
+  try:consume_password_reset(token,pw,generate_password_hash,db);print("Password reset successful.")
+  except ValueError as exc:p.error(str(exc))
  else:
   app=create_app(a.config);app.run(host=os.environ.get("AST_WEB_HOST","127.0.0.1"),port=int(os.environ.get("AST_WEB_PORT","8000")),debug=False)
 if __name__=="__main__":main()
