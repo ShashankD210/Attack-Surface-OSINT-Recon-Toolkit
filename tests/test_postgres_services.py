@@ -77,6 +77,21 @@ class PostgresRuntimeServiceTests(unittest.TestCase):
             self.assertEqual(event["action"], "update")
             self.assertIn("triaged", changed["notes"])
 
+    def test_work_item_assignment_can_be_explicitly_cleared(self):
+        assigned = update_work_item(
+            self.user, self.org_a, self.item_a,
+            assigned_to="  analyst@example.com  ", dsn=APP_DSN,
+        )
+        self.assertEqual(assigned["assigned_to"], "analyst@example.com")
+        cleared = update_work_item(
+            self.user, self.org_a, self.item_a, assigned_to="   ", dsn=APP_DSN,
+        )
+        self.assertIsNone(cleared["assigned_to"])
+        unchanged = update_work_item(
+            self.user, self.org_a, self.item_a, status="in_progress", dsn=APP_DSN,
+        )
+        self.assertIsNone(unchanged["assigned_to"])
+
     def test_foreign_tenant_item_is_not_visible_or_mutable(self):
         with self.assertRaises(LookupError):
             update_work_item(self.user, self.org_a, self.item_b,

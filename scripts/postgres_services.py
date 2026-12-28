@@ -83,6 +83,9 @@ def _validate_work_item_update(item_id, status, assigned_to, due_date, note):
 
 def update_work_item(user_id, organization_id, item_id, *, status=None,
                      assigned_to=None, due_date=None, note=None, dsn=None):
+    # None means "not supplied"; an explicitly supplied blank string clears the
+    # assignment after validation normalizes it to None.
+    assignment_supplied = assigned_to is not None
     assigned_to = _validate_work_item_update(
         item_id, status, assigned_to, due_date, note
     )
@@ -101,7 +104,7 @@ def update_work_item(user_id, organization_id, item_id, *, status=None,
             """UPDATE work_items SET status=%s,assigned_to=%s,due_date=%s,
                notes=%s,updated_at=now() WHERE id=%s RETURNING *""",
             (status if status is not None else row["status"],
-             assigned_to if assigned_to is not None else row["assigned_to"],
+             assigned_to if assignment_supplied else row["assigned_to"],
              due_date if due_date is not None else row["due_date"],
              notes, int(item_id)),
         ).fetchone()
