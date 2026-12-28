@@ -19,9 +19,21 @@ def _stop(_signum, _frame):
     _STOP = True
 
 
-def run(*, token, dsn, poll_seconds=5.0):
+def provider_writes_enabled(value=None):
+    """Require an explicit operator opt-in before creating external tickets."""
+    if value is None:
+        value = os.environ.get("AST_ENABLE_TICKET_WRITES", "")
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def run(*, token, dsn, poll_seconds=5.0, enable_ticket_writes=None):
     while not _STOP:
         try:
+            if not provider_writes_enabled(enable_ticket_writes):
+                LOG.info("ticket provider writes are disabled; pending outbox events retained (set AST_ENABLE_TICKET_WRITES=1 to opt in)")
+                if not _STOP:
+                    time.sleep(poll_seconds)
+                continue
             principal = authenticate_service_principal(token, dsn)
             if not principal:
                 raise RuntimeError("worker service principal is revoked, inactive or not authorized")
