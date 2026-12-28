@@ -171,3 +171,34 @@ an RPO/RTO until measured in a controlled restore exercise.
   migration and runtime roles. Freeze writes, verify the restored tenant counts
   and migration ledger, measure restore duration/data-loss window, and record
   operator approvals before production cutover.
+
+## Legacy web/report surface audit
+
+The current Flask entry point in `scripts/web_platform.py` dispatches
+`AST_WEB_BACKEND=postgres` to `scripts/postgres_web_platform.py`; its SQLite
+initialization path is used only when the explicit SQLite backend is selected.
+The PostgreSQL adapter's current report/download routes are:
+
+- `GET /reports/inventory.json`
+- `GET /reports/inventory.csv`
+- `GET /reports/scans.csv`
+
+All three are protected by the adapter's tenant-required decorator, use the
+authenticated user's organization and session epoch, and set
+`Cache-Control: no-store`. Inventory exports validate the stored canonical
+content hash and asset count. CSV exports neutralize spreadsheet formula
+prefixes. The adapter currently has no PDF download route. PDF/report
+generation utilities such as `scripts/generate_single_pdf.py`,
+`scripts/export_reports.py`, and `scripts/html_report.py` remain file-based
+CLI/reporting utilities; they are not exposed as tenant-scoped PostgreSQL
+download endpoints. Do not expose their generated files from a shared web
+directory without adding tenant-bound artifact metadata, authorization,
+retention and download tests.
+
+The legacy SQLite Flask backend and SQLite scan-history storage remain
+supported for explicit legacy/local operation. This audit does not establish
+that every CLI or background utility has been migrated to PostgreSQL. Before
+retiring SQLite, inventory all remaining SQLite consumers, decide which are
+offline import/legacy tools versus live multi-tenant paths, and require each
+live path to use tenant-bound PostgreSQL services. No SQLite runtime removal
+or data deletion is part of this change.
