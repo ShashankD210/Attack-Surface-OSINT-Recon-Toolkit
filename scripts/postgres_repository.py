@@ -158,8 +158,8 @@ class PostgresRepository:
                 raise PermissionError("organization admin role required")
             row = db.execute(
                 """INSERT INTO users(username,email,password_hash,role)
-                   VALUES(%s,%s,%s,%s) RETURNING id,username,email,role,active,session_epoch""",
-                (username, email, password_hash, role),
+                   VALUES(%s,%s,%s,'viewer') RETURNING id,username,email,role,active,session_epoch""",
+                (username, email, password_hash),
             ).fetchone()
             add_member(db, organization_id, row["id"], role)
             db.execute(
@@ -187,13 +187,13 @@ class PostgresRepository:
             if member is None:
                 raise LookupError("active organization member not found")
             fields, values = [], []
-            for column, value in (("email", email), ("active", active),
+            for column, value in (("email", email),
                                   ("password_hash", password_hash)):
                 if value is not None:
                     fields.append(column + "=%s")
                     values.append(value)
             if fields:
-                if any(column + "=%s" in fields for column in ("active", "password_hash")):
+                if "password_hash=%s" in fields:
                     fields.append("session_epoch=session_epoch+1")
                 values.append(int(target_user_id))
                 row = db.execute(
