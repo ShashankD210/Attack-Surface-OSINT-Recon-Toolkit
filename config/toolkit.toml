@@ -43,3 +43,17 @@ snapshots_days = 90
 logs_days = 30
 scan_history_days = 365
 snapshot_directory = "reports/snapshots"
+
+[integrations.jira]
+enabled = false
+base_url = ""
+project_key = ""
+issue_type = "Task"
+email_env = "JIRA_EMAIL"
+api_token_env = "JIRA_API_TOKEN"
+
+[integrations.servicenow]
+enabled = false
+base_url = ""
+username_env = "SERVICENOW_USERNAME"
+password_env = "SERVICENOW_PASSWORD"
