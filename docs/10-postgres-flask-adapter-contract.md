@@ -57,7 +57,7 @@ SQL execution to Flask route handlers.
 - Use the restricted non-owner application database role at runtime; reserve
   the migration/owner role for schema migration jobs only.
 - Start a transaction for each protected operation. Set verified
-  `app.current_user_id` and `app.current_organization_id` with
+  `app.current_user_id` and `app.current_org_id` with
   transaction-local settings before tenant data access.
 - Derive organization IDs from active membership records. Never trust an
   organization ID supplied by a form, URL, cookie, or request header without

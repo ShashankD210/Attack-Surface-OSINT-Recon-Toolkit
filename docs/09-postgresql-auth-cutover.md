@@ -8,9 +8,11 @@ organization membership discovery.
 The functions use the existing PostgreSQL tables created by migrations
 `0001_core.sql` and `0002_tenant_rls.sql`; no existing migration is edited.
 Password-reset tokens are random, stored only as SHA-256 hashes, expire, and
-are single-use. Successful reset increments `users.session_epoch`, invalidating
-previous sessions. Failed-login updates serialize on the identity row to avoid
-lost increments. Recovery-code consumption is a single conditional UPDATE.
+are single-use. Password reset, MFA-secret changes, and recovery-code rotation
+increment `users.session_epoch`, invalidating existing sessions after a
+credential-security change. Failed-login updates serialize on the identity row
+to avoid lost increments. Recovery-code consumption is a single conditional
+UPDATE; recovery-code rotation validates that the account is active.
 
 The new integration suite uses the restricted, non-owner `ast_app` database
 role and validates throttling, reset/session invalidation, recovery-code

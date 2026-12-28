@@ -58,11 +58,16 @@ class PostgresAuthTests(unittest.TestCase):
                                         lambda value: "hashed:" + value, dsn=MIGRATOR_DSN)
 
     def test_recovery_codes_are_single_use_and_mfa_secret_roundtrips(self):
+        self.assertTrue(auth.session_is_valid(self.user_id, 0, dsn=APP_DSN))
         auth.set_mfa_secret(self.user_id, "encrypted-secret", dsn=MIGRATOR_DSN)
+        self.assertFalse(auth.session_is_valid(self.user_id, 0, dsn=APP_DSN))
+        self.assertTrue(auth.session_is_valid(self.user_id, 1, dsn=APP_DSN))
         self.assertEqual(auth.get_mfa_secret(self.user_id, dsn=APP_DSN),
                          ("encrypted-secret", True))
         auth.replace_recovery_codes(self.user_id, ["one-time-a", "one-time-b"],
                                     dsn=MIGRATOR_DSN)
+        self.assertFalse(auth.session_is_valid(self.user_id, 1, dsn=APP_DSN))
+        self.assertTrue(auth.session_is_valid(self.user_id, 2, dsn=APP_DSN))
         self.assertTrue(auth.consume_recovery_code(self.user_id, "one-time-a", dsn=APP_DSN))
         self.assertFalse(auth.consume_recovery_code(self.user_id, "one-time-a", dsn=APP_DSN))
         self.assertTrue(auth.consume_recovery_code(self.user_id, "one-time-b", dsn=APP_DSN))
