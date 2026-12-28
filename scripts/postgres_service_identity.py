@@ -23,11 +23,7 @@ def authenticate_service_principal(token: str, dsn=None):
             """SELECT sp.id,sp.name,sp.organization_id,sp.user_id,u.session_epoch
                FROM service_principals sp
                JOIN users u ON u.id=sp.user_id
-               JOIN organizations o ON o.id=sp.organization_id
-               JOIN organization_memberships m
-                 ON m.organization_id=sp.organization_id AND m.user_id=sp.user_id
-               WHERE sp.token_hash=%s AND sp.active=TRUE AND u.active=TRUE
-                 AND o.active=TRUE AND m.active=TRUE AND m.role IN ('admin','analyst')""",
+               WHERE sp.token_hash=%s AND sp.active=TRUE AND u.active=TRUE""",
             (digest,),
         ).fetchone()
         return dict(row) if row else None
