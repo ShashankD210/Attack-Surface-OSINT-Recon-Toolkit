@@ -13,6 +13,8 @@ certificate transparency, public search, breach-index lookups) is generally
 lower-risk but can still violate ToS on some platforms — check before
 automating queries at scale. See `docs/00-legal-and-ethics.md`.
 
+> **Pipeline safety:** `ast run-pipeline` and `make run` default to passive OSINT. Active checks that contact target infrastructure are disabled unless you explicitly pass `--include-active` after confirming written authorization. See `docs/04-safe-execution.md`.
+
 ## Structure
 
 ```
@@ -62,7 +64,7 @@ below isolates dependencies cleanly:
 ```bash
 make setup
 
-# Run full pipeline — produces one report.html + report.pdf
+# Run the default passive pipeline — produces one report.html + report.pdf
 ast run-pipeline example.com
 
 # Or use the Makefile shortcut
@@ -131,7 +133,7 @@ ast dashboard reports/inventory.json --out report.html
 ast single-pdf reports/ --out report.pdf
 ```
 
-## Full pipeline: single report output
+## Pipeline: single report output
 
 The pipeline runs all scans, merges the data, and produces **one HTML report**
 and **one PDF report** containing every section:
@@ -150,7 +152,7 @@ reports/
 └── report.pdf           - single combined PDF report
 ```
 
-For a faster run that skips slow active checks:
+For a faster passive run that skips Wayback collection:
 
 ```bash
 make run-quick DOMAIN=example.com
@@ -219,10 +221,12 @@ dependencies) with summary counts, a type/source breakdown, and a
 filterable asset table — safe to open offline or attach to a report.
 `generate_single_pdf.py` converts that same content into a single PDF.
 
-`run_pipeline.py` automates the full chain above into one command:
+`run_pipeline.py` automates the selected stages above into one command. Active checks require the explicit `--include-active` opt-in:
 
 ```bash
 make run DOMAIN=example.com
+# Only with written authorization:
+make run-active DOMAIN=example.com
 ```
 
 This produces `reports/reports/report.html` and `reports/reports/report.pdf` plus the raw
