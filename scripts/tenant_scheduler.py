@@ -59,7 +59,7 @@ def run_scheduled_target(target, *, user_id, organization_id, output_root,
         inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         snapshot = save_inventory_snapshot(
             user_id, organization_id, target, inventory,
-            scan_id=scan_id, dsn=dsn,
+            scan_id=scan_id, dsn=dsn, session_epoch=session_epoch,
         )
         finish_scan(
             user_id, organization_id, scan_id, status="completed",
