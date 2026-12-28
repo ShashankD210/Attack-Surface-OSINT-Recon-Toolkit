@@ -66,3 +66,16 @@ BEGIN
     );
   END LOOP;
 END $$;
+
+ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE organizations FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS organization_membership_scope ON organizations;
+CREATE POLICY organization_membership_scope ON organizations
+  USING (id IN (SELECT organization_id FROM organization_memberships
+                WHERE user_id = NULLIF(current_setting('app.current_user_id',true),'')::bigint));
+ALTER TABLE organization_memberships ENABLE ROW LEVEL SECURITY;
+ALTER TABLE organization_memberships FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS membership_self_scope ON organization_memberships;
+CREATE POLICY membership_self_scope ON organization_memberships
+  USING (user_id = NULLIF(current_setting('app.current_user_id',true),'')::bigint)
+  WITH CHECK (user_id = NULLIF(current_setting('app.current_user_id',true),'')::bigint);
