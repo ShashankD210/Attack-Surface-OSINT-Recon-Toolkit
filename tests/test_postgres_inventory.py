@@ -83,5 +83,12 @@ class PostgresInventoryTests(unittest.TestCase):
             )
 
 
+    def test_snapshot_write_rejects_stale_session_epoch(self):
+        with self.assertRaises(PermissionError):
+            save_inventory_snapshot(
+                self.user, self.org_a, "assets.example", self.inventory,
+                dsn=APP_DSN, session_epoch=999,
+            )
+
 if __name__ == "__main__":
     unittest.main()
