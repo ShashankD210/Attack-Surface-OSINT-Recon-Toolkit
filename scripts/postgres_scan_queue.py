@@ -7,8 +7,6 @@ inventory/remediation through tenant-aware services before pipeline cutover.
 from __future__ import annotations
 
 import json
-import secrets
-from datetime import timedelta
 from uuid import uuid4
 
 from .postgres_service_identity import authenticate_service_principal
@@ -44,12 +42,20 @@ def enqueue_scan_job(token, target, *, mode="passive", idempotency_key,
             """INSERT INTO scan_jobs(organization_id,requested_by,target,mode,payload,
                    idempotency_key,max_attempts)
                VALUES(%s,%s,%s,%s,%s::jsonb,%s,%s)
-               ON CONFLICT(organization_id,idempotency_key) DO UPDATE
-                 SET idempotency_key=EXCLUDED.idempotency_key
+               ON CONFLICT(organization_id,idempotency_key) DO NOTHING
                RETURNING id,status""",
             (str(identity["organization_id"]), int(identity["user_id"]), target, mode,
              json.dumps(payload), idempotency_key.strip(), max_attempts),
         ).fetchone()
+        if row is None:
+            row = db.execute(
+                """SELECT id,status,target,mode,payload FROM scan_jobs
+                   WHERE organization_id=%s AND idempotency_key=%s FOR SHARE""",
+                (str(identity["organization_id"]), idempotency_key.strip()),
+            ).fetchone()
+            if (row is None or row["target"] != target or row["mode"] != mode
+                    or row["payload"] != payload):
+                raise ValueError("idempotency key was already used for a different scan request")
         return {"job_id": str(row["id"]), "status": row["status"]}
 
 
@@ -73,7 +79,7 @@ def claim_scan_job(token, *, worker_id, lease_seconds=120, dsn=None):
                WHERE attempts<max_attempts AND available_at<=now()
                  AND (status='queued' OR (status='leased' AND lease_until<=now()))
                ORDER BY available_at,created_at
-               FOR UPDATE SKIP LOCKED LIMIT 1"""
+               LIMIT 1 FOR UPDATE SKIP LOCKED"""
         ).fetchone()
         if row is None:
             return None
