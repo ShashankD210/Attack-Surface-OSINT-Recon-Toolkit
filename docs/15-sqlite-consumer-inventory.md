@@ -59,7 +59,7 @@ runtime behavior.
 
 - PostgreSQL web routes, tenant services, outbox worker and scheduler are
   implemented in separate PostgreSQL modules.
-- The tenant-scoped PDF inventory endpoint is being added separately.
+- The tenant-scoped PDF inventory endpoint (`GET /reports/inventory.pdf`) is merged in PR #57 and covered by route-guard and adapter tests.
 - Full CLI/background SQLite retirement is **not complete**.
 - No live staging database was available for tenant-data reconciliation.
 - No SQLite data was deleted or modified as part of this audit.
