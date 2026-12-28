@@ -113,8 +113,8 @@ class FlaskSessionSecurityTests(unittest.TestCase):
         username = "unknown-reset-user"
         source = "127.0.0.1"
         identities = [
-            hashlib.sha256(("account:" + username.casefold()).encode()).hexdigest(),
-            hashlib.sha256(("source:" + source).encode()).hexdigest(),
+            hashlib.sha256(("reset-account:" + username.casefold()).encode()).hexdigest(),
+            hashlib.sha256(("reset-source:" + source).encode()).hexdigest(),
         ]
         for _ in range(5):
             response = self.client.post("/password-reset/request", data={"username": username})
