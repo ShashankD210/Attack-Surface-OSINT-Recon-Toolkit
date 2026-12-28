@@ -10,6 +10,7 @@ Group=ast
 WorkingDirectory=/opt/attack-surface-toolkit
 EnvironmentFile=/etc/ast/worker.env
 LoadCredential=AST_DATABASE_URL:/etc/ast/secrets/AST_DATABASE_URL
+LoadCredential=AST_WORKER_TOKEN:/etc/ast/secrets/AST_WORKER_TOKEN
 LoadCredential=AST_JIRA_BASE_URL:/etc/ast/secrets/AST_JIRA_BASE_URL
 LoadCredential=AST_JIRA_EMAIL:/etc/ast/secrets/AST_JIRA_EMAIL
 LoadCredential=AST_JIRA_API_TOKEN:/etc/ast/secrets/AST_JIRA_API_TOKEN
