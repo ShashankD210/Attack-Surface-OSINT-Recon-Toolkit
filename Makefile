@@ -1,4 +1,4 @@
-.PHONY: help setup venv run clean test dist
+.PHONY: help setup venv run run-active run-quick run-no-pdf clean test dist
 
 VENV := scripts/venv
 PY := $(VENV)/bin/python
@@ -8,17 +8,15 @@ OUTDIR ?= reports
 help:
 	@echo "Attack Surface Toolkit"
 	@echo "  make setup           Create venv and install dependencies"
-	@echo "  make run             Run full pipeline (set DOMAIN=example.com)"
-	@echo "  make run-quick       Run fast subset (no cloud buckets, no username check, no wayback)"
-	@echo "  make run-no-pdf      Run pipeline without PDF generation"
-	@echo "  make test            Syntax-check all scripts"
+	@echo "  make run             Run passive pipeline (set DOMAIN=example.com)"
+	@echo "  make run-active      Include active checks (requires written authorization)"
+	@echo "  make run-quick       Run passive subset"
+	@echo "  make run-no-pdf      Run passive pipeline without PDF generation"
+	@echo "  make test            Run unit tests and syntax checks"
 	@echo "  make clean           Remove venv, cache, and artifacts"
 	@echo "  make dist            Create compressed distribution archive (<25MB)"
 	@echo ""
-	@echo "Or use the single CLI entry point:"
-	@echo "  ast --help"
-	@echo "  ast run-pipeline example.com"
-	@echo "  ast run-quick example.com"
+	@echo "CLI: ast --help"
 
 setup:
 	python3 -m venv $(VENV)
@@ -29,18 +27,21 @@ run:
 	@test -n "$(DOMAIN)" || (echo "Usage: make run DOMAIN=example.com [OUTDIR=reports]"; exit 1)
 	$(PY) scripts/run_pipeline.py "$(DOMAIN)" --out "$(OUTDIR)" $(EXTRA_ARGS)
 
+run-active:
+	@test -n "$(DOMAIN)" || (echo "Usage: make run-active DOMAIN=example.com [OUTDIR=reports]"; exit 1)
+	$(PY) scripts/run_pipeline.py "$(DOMAIN)" --out "$(OUTDIR)" --include-active $(EXTRA_ARGS)
+
 run-quick:
 	@test -n "$(DOMAIN)" || (echo "Usage: make run-quick DOMAIN=example.com [OUTDIR=reports]"; exit 1)
-	$(PY) scripts/run_pipeline.py "$(DOMAIN)" --out "$(OUTDIR)" --skip cloud_bucket_enum.py username_presence_check.py wayback_urls.py $(EXTRA_ARGS)
+	$(PY) scripts/run_pipeline.py "$(DOMAIN)" --out "$(OUTDIR)" --skip wayback_urls.py $(EXTRA_ARGS)
 
 run-no-pdf:
 	@test -n "$(DOMAIN)" || (echo "Usage: make run-no-pdf DOMAIN=example.com [OUTDIR=reports]"; exit 1)
 	$(PY) scripts/run_pipeline.py "$(DOMAIN)" --out "$(OUTDIR)" --no-pdf $(EXTRA_ARGS)
 
 test:
-	@echo "[*] Syntax-checking scripts..."
-	@for f in scripts/*.py; do python3 -m py_compile "$$f" || exit 1; done
-	@echo "[+] All scripts pass syntax check"
+	python3 -m unittest discover -s tests -v
+	python3 -m compileall -q scripts
 
 clean:
 	rm -rf $(VENV)
@@ -51,13 +52,6 @@ clean:
 
 dist:
 	@echo "[*] Creating distribution archive..."
-	tar -czf /tmp/attack-surface-toolkit-dist.tar.gz \
-		--exclude='scripts/venv' \
-		--exclude='reports' \
-		--exclude='__pycache__' \
-		--exclude='.git' \
-		.
+	tar -czf /tmp/attack-surface-toolkit-dist.tar.gz --exclude='scripts/venv' --exclude='reports' --exclude='__pycache__' --exclude='.git' .
 	@echo "[+] Distribution archive created: /tmp/attack-surface-toolkit-dist.tar.gz"
 	@ls -lh /tmp/attack-surface-toolkit-dist.tar.gz
-
-

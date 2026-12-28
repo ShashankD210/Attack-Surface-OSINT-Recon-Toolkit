@@ -1,21 +1,36 @@
 # Security Policy
 
-## Supported Versions
+## Supported versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+This project is maintained on the default branch. Until tagged releases and a
+formal maintenance window are published, security fixes are provided on a
+best-effort basis for the latest version on `main`.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+| Version | Support |
+| --- | --- |
+| Latest commit on `main` | Best effort |
+| Older commits and untagged snapshots | No guaranteed support |
 
-## Reporting a Vulnerability
+## Reporting a vulnerability
 
-Use this section to tell people how to report a vulnerability.
+Please do not disclose suspected vulnerabilities in public issues.
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+Use GitHub's **Report a vulnerability** feature on this repository's Security
+tab to submit a private report. Include:
+
+- A clear description and potential impact.
+- Affected files, versions or commit hashes.
+- Reproduction steps and a minimal proof of concept that does not access data
+  belonging to others or disrupt a service.
+- Any suggested mitigation, if known.
+
+The maintainers will acknowledge reports as soon as reasonably practical,
+investigate them, and coordinate a fix and disclosure timeline with the
+reporter. Please allow a reasonable period for remediation before public
+disclosure.
+
+## Scope and safe testing
+
+Only test this toolkit and its features against systems you own or have
+explicit written authorization to assess. Do not include real credentials,
+personal data, or third-party secrets in reports.
