@@ -14,7 +14,7 @@
 
 ## Worker deployment
 
-Create a least-privilege PostgreSQL user with active membership in exactly the organization whose outbox it may process. Configure AST_WORKER_USER_ID, AST_WORKER_ORGANIZATION_ID and AST_DATABASE_URL in root-readable /etc/ast/worker.env. Install the systemd unit and run:
+Provision an outbox-worker service principal for exactly one organization as described below. Place AST_DATABASE_URL and AST_WORKER_TOKEN in protected systemd credential files under /etc/ast/secrets; keep /etc/ast/worker.env for non-secret settings only. Install the systemd unit and run:
 
 ```sh
 sudo systemctl daemon-reload
@@ -23,7 +23,7 @@ sudo systemctl status ast-postgres-outbox
 journalctl -u ast-postgres-outbox -f
 ```
 
-The worker now authenticates using a tenant-bound non-human service principal. Create separate least-privilege identities for the outbox worker and scheduler using a privileged migration connection:
+The worker and scheduler authenticate using separate tenant-bound non-human service principals. Create the identities using a privileged migration connection:
 
 ```sh
 AST_DATABASE_MIGRATOR_URL="$AST_DATABASE_MIGRATOR_URL" \
@@ -32,7 +32,7 @@ AST_DATABASE_MIGRATOR_URL="$AST_DATABASE_MIGRATOR_URL" \
   python -m scripts.postgres_service_identity create --name tenant-scheduler --organization-id "$ORG_UUID"
 ```
 
-Each command prints a high-entropy token once. Put the outbox token in a protected secret file named `AST_WORKER_TOKEN` and the scheduler token in `AST_SCHEDULER_TOKEN`; never save the output in source control or ordinary logs. The service identity is bound to one organization and its analyst membership. Revoke it with `python -m scripts.postgres_service_identity revoke --id "$PRINCIPAL_UUID"` using the migration DSN. Revocation also disables its backing non-interactive user and invalidates its session epoch.
+Each command prints a high-entropy token once. Put the outbox token in a protected secret file named `AST_WORKER_TOKEN` and the scheduler token in `AST_SCHEDULER_TOKEN`; never save the output in source control or ordinary logs. Install `deploy/systemd/ast-tenant-scheduler.service` as well as the outbox worker unit to keep scheduled scans supervised. The service identity is bound to one organization and its analyst membership. Revoke it with `python -m scripts.postgres_service_identity revoke --id "$PRINCIPAL_UUID"` using the migration DSN. Revocation also disables its backing non-interactive user and invalidates its session epoch.
 
 ## Provider credential names
 
