@@ -25,8 +25,14 @@ services:
       AST_INVENTORY_PATH: /app/reports/reports/inventory.json
       AST_WEB_SECRET_KEY: ${AST_WEB_SECRET_KEY:-}
       AST_COOKIE_SECURE: ${AST_COOKIE_SECURE:-0}
+      AST_METRICS_TOKEN: ${AST_METRICS_TOKEN:-}
     ports:
       - "127.0.0.1:${AST_WEB_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     volumes:
       - ./reports:/app/reports
       - ./config:/app/config:ro
