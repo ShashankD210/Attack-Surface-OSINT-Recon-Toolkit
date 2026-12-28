@@ -106,7 +106,7 @@ For a release rollback, stop writers, preserve a fresh backup, redeploy the last
 - Validate scheduler and worker execution using separate service principals and enforce dedicated least-privilege DB grants in staging.
 - Bind a concrete cloud secret-manager provider and IAM/workload identity in the target environment. The file-mount contract is implemented; cloud account credentials are not embedded.
 - Validate SMTP, Jira and ServiceNow credentials in isolated staging, including create/reconcile behavior, cross-tenant denial, worker restart and credential rotation.
-- Rehearse encrypted/offsite backup retention, restore, migration and rollback in staging. The CLI currently produces an unencrypted archive; store it only on encrypted storage or wrap it with the organization's approved encryption tooling. Run migration and rollback rehearsal in staging with the approved migration role (migration 0007 requires a superuser or BYPASSRLS owner for its SECURITY DEFINER membership helper). Capture RPO/RTO, backup age, restore duration and validation output.
+- Rehearse encrypted/offsite backup retention, restore, migration and rollback in staging. The original `scripts.postgres_backup` CLI still produces a plaintext archive; use the age-encrypted `scripts.postgres_encrypted_backup` wrapper for encrypted artifacts. Run migration and rollback rehearsal in staging with the approved migration role (migration 0007 requires a superuser or BYPASSRLS owner for its SECURITY DEFINER membership helper). Capture RPO/RTO, backup age, restore duration and validation output.
 
 ## Encrypted PostgreSQL backup archives
 
