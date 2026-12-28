@@ -68,18 +68,15 @@ class PostgresScanWorkerTests(unittest.TestCase):
 
     def test_invalid_and_revoked_tokens_cannot_start_or_finish(self):
         with self.assertRaises(PermissionError):
-            start_service_scan("invalid-token", "worker-allowed.example", dsn=APP_DSN)
+            start_service_scan("x" * 48, "worker-allowed.example", dsn=APP_DSN)
+        token = self.principal["token"]
         scan_id = start_service_scan(
-            self.principal["token"], "worker-allowed.example", dsn=APP_DSN
+            token, "worker-allowed.example", dsn=APP_DSN
         )
         revoke_service_principal(self.principal["id"], MIGRATOR_DSN)
         self.principal = None
         with self.assertRaises(PermissionError):
-            finish_service_scan(
-                self._token_before_revoke, scan_id, status="completed", dsn=APP_DSN
-            ) if hasattr(self, "_token_before_revoke") else finish_service_scan(
-                "revoked-token-placeholder", scan_id, status="completed", dsn=APP_DSN
-            )
+            finish_service_scan(token, scan_id, status="completed", dsn=APP_DSN)
 
     def test_cross_tenant_scan_id_cannot_be_finished(self):
         scan_id = start_service_scan(
