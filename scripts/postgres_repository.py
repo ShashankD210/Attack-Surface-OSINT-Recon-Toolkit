@@ -97,7 +97,7 @@ class PostgresRepository:
 
     def finish_scan(self, user_id, session_epoch, organization_id, scan_id, **result):
         return postgres_services.finish_scan(
-            user_id, organization_id, scan_id, session_epoch=session_epoch, session_epoch=session_epoch, dsn=self.dsn, **result
+            user_id, organization_id, scan_id, session_epoch=session_epoch, dsn=self.dsn, **result
         )
 
     def enqueue_integration(self, user_id, session_epoch, organization_id, provider,
@@ -116,14 +116,14 @@ class PostgresRepository:
                                    lease_token, **result):
         return postgres_outbox.mark_delivered(
             user_id, organization_id, outbox_id, lease_token,
-            dsn=self.dsn, **result
+            session_epoch=session_epoch, dsn=self.dsn, **result
         )
 
     def reschedule_integration(self, user_id, session_epoch, organization_id, outbox_id,
                                lease_token, error, **options):
         return postgres_outbox.reschedule(
             user_id, organization_id, outbox_id, lease_token, error,
-            dsn=self.dsn, **options
+            session_epoch=session_epoch, dsn=self.dsn, **options
         )
 
     # Tenant-aware user administration. User creation and membership assignment
