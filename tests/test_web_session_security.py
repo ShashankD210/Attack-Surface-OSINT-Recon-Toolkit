@@ -1,5 +1,6 @@
 """Route-level regression tests for Flask session and security boundaries."""
 import os
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -106,6 +107,26 @@ class FlaskSessionSecurityTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("asm_scans_total", response.get_data(as_text=True))
 
+
+    def test_password_reset_requests_do_not_increment_login_throttle(self):
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        username = "unknown-reset-user"
+        source = "127.0.0.1"
+        identities = [
+            hashlib.sha256(("account:" + username.casefold()).encode()).hexdigest(),
+            hashlib.sha256(("source:" + source).encode()).hexdigest(),
+        ]
+        for _ in range(5):
+            response = self.client.post("/password-reset/request", data={"username": username})
+            self.assertEqual(response.status_code, 302)
+        with connect(self.db) as db:
+            login_attempts = db.execute("SELECT COUNT(*) FROM login_attempts").fetchone()[0]
+            reset_attempts = db.execute("SELECT COUNT(*) FROM password_reset_attempts").fetchone()[0]
+        self.assertEqual(login_attempts, 0)
+        self.assertEqual(reset_attempts, 2)
+        from scripts.auth_security import login_is_locked, password_reset_is_locked
+        self.assertFalse(any(login_is_locked(identity, self.db) for identity in identities))
+        self.assertTrue(all(password_reset_is_locked(identity, self.db) for identity in identities))
 
     def test_postgres_web_backend_is_rejected_until_atomic_adapter_exists(self):
         with patch.dict(os.environ, {"AST_WEB_BACKEND": "postgresql"}):
