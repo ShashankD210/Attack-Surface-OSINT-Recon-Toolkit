@@ -12,6 +12,7 @@ EnvironmentFile=/etc/ast/scheduler.env
 LoadCredential=AST_DATABASE_URL:/etc/ast/secrets/AST_DATABASE_URL
 LoadCredential=AST_SCHEDULER_TOKEN:/etc/ast/secrets/AST_SCHEDULER_TOKEN
 Environment=AST_CREDENTIALS_DIR=/run/credentials/ast-tenant-scheduler.service
+ExecStartPre=/usr/bin/python3 -m scripts.check_runtime_secrets --role scheduler
 ExecStart=/usr/bin/python3 -m scripts.tenant_scheduler --enable --config /etc/ast/config.toml
 Restart=always
 RestartSec=10
