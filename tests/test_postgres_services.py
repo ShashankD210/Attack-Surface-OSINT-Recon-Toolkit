@@ -61,7 +61,7 @@ class PostgresRuntimeServiceTests(unittest.TestCase):
             ).fetchone()["id"]
 
     def test_work_items_are_scoped_and_mutations_audited(self):
-        rows = list_work_items(self.user, self.org_a, dsn=APP_DSN)
+        rows = list_work_items(self.user, self.org_a, session_epoch=0, dsn=APP_DSN)
         self.assertEqual([row["target"] for row in rows], ["allowed.example"])
         changed = update_work_item(
             self.user, self.org_a, self.item_a, status="in_progress",
