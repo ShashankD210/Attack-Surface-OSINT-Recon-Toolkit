@@ -105,7 +105,7 @@ def consume_password_reset(token, new_password, hash_password, path=None):
             raise ValueError("invalid or expired reset token")
         db.execute("UPDATE users SET password_hash=? WHERE id=?", (hash_password(new_password), row["user_id"]))
         db.execute("UPDATE password_reset_tokens SET used_at=? WHERE token_hash=?", (now(), digest))
-        db.execute("DELETE FROM login_attempts WHERE identity IN (SELECT username FROM users WHERE id=?)", (row["user_id"],))
+        db.execute("DELETE FROM login_attempts")
 
 
 def set_totp_secret(username, encrypted_secret, path=None):
