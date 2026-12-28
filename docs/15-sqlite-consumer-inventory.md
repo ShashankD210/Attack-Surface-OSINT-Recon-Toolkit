@@ -1,0 +1,77 @@
+# SQLite consumer inventory and retirement plan
+
+## Scope and decision
+
+This is a source-level inventory of direct SQLite access found in the repository
+during the PostgreSQL runtime audit. It is not proof that every dynamically
+loaded module, deployment script, operator workstation, or external integration
+has been inspected. SQLite must not be removed until each live caller is migrated
+and its data has been reconciled.
+
+The PostgreSQL Flask adapter is a separate request path selected with
+`AST_WEB_BACKEND=postgres`. Do not mix a SQLite connection into a PostgreSQL
+request. Keep the legacy SQLite mode available for local development and
+rollback until the acceptance gates below are met.
+
+## Direct consumers found
+
+| Component | Observed SQLite use | Classification | Migration decision |
+| --- | --- | --- | --- |
+| `scripts/platform_services.py` | Opens the platform database for legacy users, work items, audit and integration state | Legacy Flask/local runtime | Do not point this module at a PostgreSQL DSN. Continue using PostgreSQL auth/services/repository modules in PostgreSQL mode. Retire only after local compatibility and data migration are proven. |
+| `scripts/platform_core.py` | `ScanHistory` opens the scan-history SQLite file | Legacy scan-history and local pipeline | PostgreSQL adapter reads scans through `postgres_services`; remaining CLI/pipeline callers need an explicit backend decision and parity tests before retirement. |
+| `scripts/retention.py` | Opens scan-history SQLite and deletes old scan rows when apply mode is enabled | Legacy retention CLI | Not yet migrated to tenant-aware PostgreSQL retention. Do not run this against production PostgreSQL data or a shared multi-tenant database. |
+| `scripts/ticket_integrations.py` | Resolves `AST_PLATFORM_DB` and invokes SQLite-backed integration persistence | Legacy standalone ticket CLI | PostgreSQL outbox/provider daemon is the multi-tenant replacement. Keep legacy CLI local-only until an explicit compatibility wrapper or removal plan is approved. |
+| `scripts/sqlite_migration.py` | Reads SQLite source files and exports/imports verified snapshots | Migration utility | Intentionally retain. It is a one-way migration/import tool, not a production runtime consumer. |
+
+Other references to SQLite are expected in tests, local Compose configuration,
+documentation, fixtures, and migration code. Search results should be reviewed
+against the current default branch before treating a reference as executable
+runtime behavior.
+
+## Safe retirement sequence
+
+1. **Freeze scope:** capture all entry points, cron/systemd units, Compose
+   commands, pipeline invocations and operator scripts that call the modules
+   above. Record which SQLite database files are authoritative.
+2. **Choose data ownership:** map each legacy platform user, work item, audit
+   record and scan-history row to an organization. Do not infer tenant ownership
+   from target names or client-supplied organization IDs.
+3. **Migrate platform data:** use the checksum-verified SQLite snapshot importer
+   and reconcile source/target row counts, canonical hashes, foreign keys,
+   organization membership and tenant ownership.
+4. **Migrate scan history and retention:** add tenant-aware PostgreSQL retention
+   operations with bounded batches, audit records, dry-run default and
+   per-organization retention policy. Preserve legal/incident holds.
+5. **Migrate pipeline writes:** make the pipeline explicitly select a supported
+   PostgreSQL tenant/service identity for multi-tenant operation. Keep offline
+   runs isolated in SQLite only when they cannot access shared production data.
+6. **Migrate ticket automation:** direct all multi-tenant ticket work through
+   the PostgreSQL outbox. Keep external writes disabled until sandbox contract
+   and reconciliation tests pass.
+7. **Prove parity:** run concurrent scan writes/reads, retention dry-run/apply,
+   export checks, provider idempotency and cross-tenant negative tests against
+   a disposable PostgreSQL 16 instance and then staging.
+8. **Cut over and rollback:** freeze writes, take an encrypted backup, reconcile
+   counts and hashes, switch entry points, monitor, and retain the previous
+   SQLite files read-only until the rollback window expires.
+
+## Current status
+
+- PostgreSQL web routes, tenant services, outbox worker and scheduler are
+  implemented in separate PostgreSQL modules.
+- The tenant-scoped PDF inventory endpoint is being added separately.
+- Full CLI/background SQLite retirement is **not complete**.
+- No live staging database was available for tenant-data reconciliation.
+- No SQLite data was deleted or modified as part of this audit.
+- No RPO/RTO, staging isolation, provider credential, or production cutover
+  claim is made by this document.
+
+## Required evidence before closing the migration
+
+- Complete caller/entry-point inventory with owners and deployment references.
+- Source-to-target row counts and checksums, including organization assignment.
+- Successful restricted-role PostgreSQL integration suite.
+- Two-organization staging tests for read, update, export, scan and retention
+  denial, including stale session and revoked service-principal cases.
+- Verified backup restore, rollback approval and measured RPO/RTO.
+- A release proving no production process still opens the retired SQLite files.
