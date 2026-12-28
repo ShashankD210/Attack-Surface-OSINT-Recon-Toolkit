@@ -46,11 +46,14 @@ def main():
     p.add_argument("--venv",default="scripts/venv"); p.add_argument("--no-pdf",action="store_true")
     p.add_argument("--include-active",action="store_true"); p.add_argument("--config")
     args=p.parse_args()
+    config=load_config(args.config)
     try:
-        require_legacy_pipeline_backend()
+        require_legacy_pipeline_backend(
+            platform_database=config.get("platform", {}).get("database")
+        )
     except RuntimeError as exc:
         p.error(str(exc))
-    config=load_config(args.config); out=Path(args.out or config.get("output",{}).get("directory","reports")).expanduser()
+     out=Path(args.out or config.get("output",{}).get("directory","reports")).expanduser()
     if not out.is_absolute(): out=ROOT/out
     out=out.resolve(); configure_logging(config,out)
     scan_id=uuid.uuid4().hex; mode="active_opt_in" if args.include_active else "passive"
