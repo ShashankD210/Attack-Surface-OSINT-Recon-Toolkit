@@ -9,7 +9,10 @@ import hashlib
 import json
 from datetime import datetime, timezone
 
-from .postgres_store import tenant_connection, normalize_target, authorize_target
+try:
+    from .postgres_store import tenant_connection, normalize_target, authorize_target
+except ImportError:
+    from postgres_store import tenant_connection, normalize_target, authorize_target
 
 
 def _canonical_inventory(inventory):
