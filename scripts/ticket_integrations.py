@@ -202,6 +202,8 @@ def main():
     parser.add_argument("--item-id", type=int)
     parser.add_argument("--apply", action="store_true", help="create tickets; default is preview only")
     args = parser.parse_args()
+    if os.environ.get("AST_WEB_BACKEND", "sqlite").strip().lower() == "postgres":
+        parser.error("this standalone ticket CLI is SQLite-only; use the PostgreSQL outbox daemon for tenant-scoped ticket delivery")
     config = load_config(args.config)
     db = os.environ.get("AST_PLATFORM_DB", config.get("platform", {}).get("database", "reports/platform.sqlite3"))
     results = run(args.provider, config, apply=args.apply, path=db, item_id=args.item_id)
