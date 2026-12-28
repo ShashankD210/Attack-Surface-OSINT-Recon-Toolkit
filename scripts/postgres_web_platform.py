@@ -88,6 +88,12 @@ def create_app(config_path=None):
     secret = os.environ.get("AST_WEB_SECRET_KEY", "")
     if len(secret) < 32:
         raise RuntimeError("Set AST_WEB_SECRET_KEY to a random value of at least 32 characters")
+    secure_value = os.environ.get("AST_COOKIE_SECURE", "0").strip()
+    if secure_value not in {"0", "1"}:
+        raise RuntimeError("AST_COOKIE_SECURE must be exactly 0 or 1")
+    host = os.environ.get("AST_WEB_HOST", "127.0.0.1").strip().lower()
+    if host not in {"127.0.0.1", "localhost", "::1"} and secure_value != "1":
+        raise RuntimeError("AST_COOKIE_SECURE=1 is required when AST_WEB_HOST is not loopback")
     # Migration is an explicit deployment step. Never run schema DDL with the web
     # application's restricted RLS role.
     if os.environ.get("AST_POSTGRES_AUTO_MIGRATE", "0") == "1":
@@ -95,13 +101,16 @@ def create_app(config_path=None):
             raise RuntimeError("AST_DATABASE_MIGRATOR_URL is required for auto-migration")
         migrate(os.environ["AST_DATABASE_MIGRATOR_URL"])
 
-    from .web_platform import PAGE, LOGIN, RESET_REQUEST, RESET_FORM
+    try:
+        from .web_platform import PAGE, LOGIN, RESET_REQUEST, RESET_FORM
+    except ImportError:
+        from web_platform import PAGE, LOGIN, RESET_REQUEST, RESET_FORM
 
     app = Flask(__name__)
     app.secret_key = secret
     app.config.update(
         SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
-        SESSION_COOKIE_SECURE=os.environ.get("AST_COOKIE_SECURE", "0") == "1",
+        SESSION_COOKIE_SECURE=secure_value == "1",
         PERMANENT_SESSION_LIFETIME=28800, MAX_CONTENT_LENGTH=1024 * 1024,
     )
     CSRFProtect(app)
@@ -279,7 +288,7 @@ def create_app(config_path=None):
         return render_template_string(RESET_FORM)
 
     @app.post("/logout")
-    @tenant_required
+    @login_required
     def logout():
         _audit_auth(g.asm_user["id"], "logout", dsn=dsn)
         session.clear()
