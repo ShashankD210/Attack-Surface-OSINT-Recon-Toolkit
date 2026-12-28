@@ -29,6 +29,7 @@ try:
     from .postgres_services import list_work_items, list_scans, update_work_item
     from .postgres_inventory import _canonical_inventory
     from .postgres_repository import PostgresRepository
+    from .runtime_secrets import get_secret
 except ImportError:
     import postgres_auth as auth
     from email_delivery import send_password_reset_email
@@ -36,6 +37,7 @@ except ImportError:
     from postgres_services import list_work_items, list_scans, update_work_item
     from postgres_inventory import _canonical_inventory
     from postgres_repository import PostgresRepository
+    from runtime_secrets import get_secret
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -53,7 +55,7 @@ def _identity_hash(kind, value):
 def _mfa_valid(user, code, dsn):
     code = str(code or "").strip()
     if user.get("mfa_enabled") and user.get("mfa_secret"):
-        key = os.environ.get("AST_MFA_FERNET_KEY", "")
+        key = get_secret("AST_MFA_FERNET_KEY", required=False) or ""
         if not key:
             raise RuntimeError("AST_MFA_FERNET_KEY is required for MFA verification")
         try:
@@ -97,10 +99,10 @@ def _audit_auth(user_id, action, details=None, dsn=None):
 
 
 def create_app(config_path=None):
-    dsn = os.environ.get("AST_DATABASE_URL", "").strip()
+    dsn = (get_secret("AST_DATABASE_URL", required=False) or "").strip()
     if not dsn.startswith(("postgresql://", "postgres://")):
         raise RuntimeError("AST_DATABASE_URL must be a PostgreSQL URL when AST_WEB_BACKEND=postgres")
-    secret = os.environ.get("AST_WEB_SECRET_KEY", "")
+    secret = get_secret("AST_WEB_SECRET_KEY", required=False) or ""
     if len(secret) < 32:
         raise RuntimeError("Set AST_WEB_SECRET_KEY to a random value of at least 32 characters")
     secure_value = os.environ.get("AST_COOKIE_SECURE", "0").strip()
@@ -112,9 +114,10 @@ def create_app(config_path=None):
     # Migration is an explicit deployment step. Never run schema DDL with the web
     # application's restricted RLS role.
     if os.environ.get("AST_POSTGRES_AUTO_MIGRATE", "0") == "1":
-        if not os.environ.get("AST_DATABASE_MIGRATOR_URL"):
+        migrator_dsn = get_secret("AST_DATABASE_MIGRATOR_URL", required=False)
+        if not migrator_dsn:
             raise RuntimeError("AST_DATABASE_MIGRATOR_URL is required for auto-migration")
-        migrate(os.environ["AST_DATABASE_MIGRATOR_URL"])
+        migrate(migrator_dsn)
 
     try:
         from .web_platform import PAGE, LOGIN, RESET_REQUEST, RESET_FORM
