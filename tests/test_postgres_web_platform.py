@@ -57,6 +57,75 @@ class PostgresWebAdapterTests(unittest.TestCase):
 
     def test_stale_session_epoch_is_cleared(self):
         self._session()
+        with patch.object(web.auth, "get_user_by_id", return_value={**self._user(), "session_epoch": 5}), \
+             patch.object(web.auth, "list_user_organizations", return_value=self._orgs()):
+            response = self.client.get("/")
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login", response.headers["Location"])
+
+    def test_membership_mismatch_never_reaches_dashboard_data(self):
+        self._session("org-a")
+        with patch.object(web.auth, "get_user_by_id", return_value=self._user()), \
+             patch.object(web.auth, "list_user_organizations", return_value=self._orgs("org-b")), \
+             patch.object(web, "list_work_items") as items:
+            response = self.client.get("/")
+        self.assertEqual(response.status_code, 302)
+        items.assert_not_called()
+
+    def test_dashboard_uses_epoch_bound_tenant_services(self):
+        self._session()
+        tenant = nullcontext((_DB(), self._user(), {"organization_id": "org-a", "role": "analyst"}))
+        with patch.object(web.auth, "get_user_by_id", return_value=self._user()), \
+             patch.object(web.auth, "list_user_organizations", return_value=self._orgs()), \
+             patch.object(web, "authenticated_tenant_connection", return_value=tenant) as tenant_context, \
+             patch.object(web, "list_scans", return_value=[] ) as scans, \
+             patch.object(web, "list_work_items", return_value=[]) as items:
+            response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertGreaterEqual(tenant_context.call_count, 2)
+        scans.assert_called_once_with(11, "org-a", session_epoch=4, limit=20, dsn="postgresql://unused")
+        items.assert_called_once_with(11, "org-a", session_epoch=4, limit=200, dsn="postgresql://unused")
+
+    def test_work_item_update_passes_verified_tenant_and_epoch(self):
+        self._session()
+        tenant = nullcontext((_DB(), self._user(), {"organization_id": "org-a", "role": "analyst"}))
+        with patch.object(web.auth, "get_user_by_id", return_value=self._user()), \
+             patch.object(web.auth, "list_user_organizations", return_value=self._orgs()), \
+             patch.object(web, "authenticated_tenant_connection", return_value=tenant), \
+             patch.object(web, "update_work_item") as update:
+            response = self.client.post("/work-items/31", data={"status": "resolved"})
+        self.assertEqual(response.status_code, 302)
+        update.assert_called_once_with(11, "org-a", 31, session_epoch=4,
+            status="resolved", assigned_to=None, due_date=None, dsn="postgresql://unused")
+
+    def test_pdf_export_uses_only_verified_tenant_snapshot(self):
+        import hashlib
+        import sys
+        from types import SimpleNamespace
+
+        self._session()
+        inventory = {
+            "target": "tenant.example",
+            "generated_at": "2026-12-28T00:00:00Z",
+            "assets": [{"type": "host", "value": "<script>alert(1)</script>",
+                        "risk_score": 90, "confidence": "high",
+                        "assessment": "review"}],
+        }
+        snapshot = {"inventory": inventory, "asset_count": 1,
+                    "content_sha256": hashlib.sha256(b"{}").hexdigest()}
+
+        class SnapshotResult:
+            def fetchone(self):
+                return snapshot
+
+        class SnapshotDB:
+            def execute(self, *args, **kwargs):
+                return SnapshotResult()
+
+        tenant = nullcontext((SnapshotDB(), self._user(),
+                              {"organization_id": "org-a", "role": "analyst"}))
+        fake_html = SimpleNamespace(write_pdf=lambda output: output.write(b"%PDF-test"))
+        fake_weasy = SimpleNamespace(HTML=lambda **kwargs: fake_html)
         with (
             patch.object(web.auth, "get_user_by_id", return_value=self._user()),
             patch.object(web.auth, "list_user_organizations", return_value=self._orgs()),
