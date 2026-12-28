@@ -16,6 +16,10 @@ except ImportError:
  from auth_security import init_auth_schema,login_is_locked,record_login_failure,clear_login_failures,issue_password_reset,consume_password_reset,enroll_totp,verify_totp,verify_recovery_code
  from platform_core import ScanHistory,load_config,load_dotenv
 ROOT=Path(__file__).resolve().parents[1]
+try:
+ from .email_delivery import send_password_reset_email
+except ImportError:
+ from email_delivery import send_password_reset_email
 PAGE="""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ASM Operations</title><style>body{font:15px system-ui;background:#10141d;color:#e8edf5;margin:0}header,main{max-width:1200px;margin:auto;padding:22px}header{border-bottom:1px solid #30394b}a{color:#9cc3ff}.muted{color:#a5afc2}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}.card,section{background:#1a2230;border:1px solid #30394b;border-radius:9px;padding:15px;margin:12px 0}.num{font-size:26px;font-weight:700}table{border-collapse:collapse;width:100%;min-width:780px}th,td{text-align:left;padding:9px;border-bottom:1px solid #30394b}input,select,button{font:inherit;padding:8px;border-radius:5px;border:1px solid #526079;background:#101722;color:#edf2fa}button{cursor:pointer;background:#2d4770}.wrap{overflow:auto}.flash{background:#493b22;padding:9px;margin:8px 0;border-radius:6px}.right{float:right}</style></head><body>
 <header><strong>Attack Surface Operations</strong><span class="right">Signed in as {{ user.username }} · {{ user.role }} · <form style="display:inline" method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Sign out</button></form></span><p class="muted">Authorized asset inventory · scan history · remediation workflow</p></header><main>
 {% with messages=get_flashed_messages() %}{% for message in messages %}<div class="flash">{{ message }}</div>{% endfor %}{% endwith %}
@@ -25,7 +29,9 @@ PAGE="""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="v
 {% for item in items %}<tr><td>{{ item.target }}</td><td>{{ item.asset_type }} · {{ item.asset_value }}</td><td>{{ item.risk_score }}</td><td>{{ item.confidence }}</td><td>{{ item.status }}</td><td>{{ item.assigned_to or '—' }}</td><td>{{ item.due_date or '—' }}</td><td>{% if user.role != 'viewer' %}<form method="post" action="{{ url_for('update_item',item_id=item.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><select name="status">{% for st in statuses %}<option value="{{ st }}" {% if st==item.status %}selected{% endif %}>{{ st }}</option>{% endfor %}</select><input name="assigned_to" placeholder="Owner" value="{{ item.assigned_to or '' }}"><input name="due_date" type="date" value="{{ item.due_date or '' }}"><button>Save</button></form>{% else %}Read only{% endif %}</td></tr>{% else %}<tr><td colspan="8">No tracked work items yet.</td></tr>{% endfor %}</table></div></section>
 <section><h2>Latest inventory</h2><div class="wrap"><table><tr><th>Type</th><th>Asset</th><th>Risk</th><th>Confidence</th><th>Assessment</th></tr>{% for asset in assets[:100] %}<tr><td>{{ asset.type }}</td><td>{{ asset.value }}</td><td>{{ asset.risk_score }}</td><td>{{ asset.confidence }}</td><td>{{ asset.assessment }}</td></tr>{% else %}<tr><td colspan="5">No inventory found.</td></tr>{% endfor %}</table></div></section>
 </main></body></html>"""
-LOGIN="""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ASM Sign in</title><style>body{font:16px system-ui;background:#10141d;color:#edf2fa;display:grid;place-items:center;min-height:100vh}.box{background:#1a2230;padding:28px;border-radius:10px;width:min(360px,90vw)}input,button{box-sizing:border-box;width:100%;padding:11px;margin:8px 0;border-radius:6px;border:1px solid #526079;background:#101722;color:white}button{background:#31538a;cursor:pointer}</style><div class="box"><h1>ASM Operations</h1><p>Sign in to your workspace.</p>{% with messages=get_flashed_messages() %}{% for m in messages %}<p>{{ m }}</p>{% endfor %}{% endwith %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="username" autocomplete="username" required placeholder="Username"><input name="password" type="password" autocomplete="current-password" required placeholder="Password"><input name="otp" inputmode="numeric" autocomplete="one-time-code" placeholder="Authenticator code (if enabled)"><button>Sign in</button></form></div></html>"""
+LOGIN="""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ASM Sign in</title><style>body{font:16px system-ui;background:#10141d;color:#edf2fa;display:grid;place-items:center;min-height:100vh}.box{background:#1a2230;padding:28px;border-radius:10px;width:min(360px,90vw)}input,button{box-sizing:border-box;width:100%;padding:11px;margin:8px 0;border-radius:6px;border:1px solid #526079;background:#101722;color:white}button{background:#31538a;cursor:pointer}</style><div class="box"><h1>ASM Operations</h1><p>Sign in to your workspace.</p>{% with messages=get_flashed_messages() %}{% for m in messages %}<p>{{ m }}</p>{% endfor %}{% endwith %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="username" autocomplete="username" required placeholder="Username"><input name="password" type="password" autocomplete="current-password" required placeholder="Password"><input name="otp" inputmode="numeric" autocomplete="one-time-code" placeholder="Authenticator code (if enabled)"><button>Sign in</button></form><p><a href="{{ url_for('password_reset_request') }}">Forgot password?</a></p></div></html>"""
+RESET_REQUEST="""<!doctype html><html lang="en"><meta charset="utf-8"><title>Request password reset</title><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Username <input name="username" required></label><button>Send reset link</button></form><p><a href="{{ url_for('login') }}">Back to sign in</a></p></html>"""
+RESET_FORM="""<!doctype html><html lang="en"><meta charset="utf-8"><title>Reset password</title><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>New password <input type="password" name="password" minlength="14" required></label><label>Confirm password <input type="password" name="confirm_password" minlength="14" required></label><button>Reset password</button></form></html>"""
 def create_app(config_path=None):
  load_dotenv()
  secret=os.environ.get("AST_WEB_SECRET_KEY")
@@ -117,6 +123,42 @@ def create_app(config_path=None):
    for identity in identities:record_login_failure(identity,db_path)
    audit(username or "unknown","login_failed","user",username or None,path=db_path);flash("Invalid username, password or authenticator code.")
   return render_template_string(LOGIN)
+ @app.route("/password-reset/request",methods=["GET","POST"])
+ def password_reset_request():
+  if request.method=="POST":
+   username=request.form.get("username","").strip()
+   with connect(db_path) as db:
+    row=db.execute("SELECT id,email FROM users WHERE username=? AND active=1",(username,)).fetchone()
+   if row and row["email"]:
+    try:
+     token=issue_password_reset(row["id"],db_path)
+     send_password_reset_email(row["email"],token)
+     audit("self-service","password_reset_requested","user",row["id"],path=db_path)
+    except Exception:
+     # Do not expose account existence, SMTP details, or reset tokens to the requester.
+     app.logger.warning("password reset delivery failed")
+   flash("If the account is eligible, a password reset link will be sent.")
+   return redirect(url_for("login"))
+  return render_template_string(RESET_REQUEST)
+
+ @app.route("/password-reset/<token>",methods=["GET","POST"])
+ def password_reset(token):
+  if request.method=="POST":
+   password=request.form.get("password","")
+   if password!=request.form.get("confirm_password",""):
+    flash("Passwords do not match.")
+    return render_template_string(RESET_FORM),400
+   try:
+    consume_password_reset(token,password,generate_password_hash,db_path)
+    session.clear()
+    audit("self-service","password_reset_completed","user",None,path=db_path)
+    flash("Password reset successful. Sign in with your new password.")
+    return redirect(url_for("login"))
+   except ValueError:
+    flash("This reset link is invalid or has expired.")
+    return render_template_string(RESET_FORM),400
+  return render_template_string(RESET_FORM)
+
  @app.post("/logout")
  @login_required
  def logout():
@@ -145,7 +187,7 @@ def main():
  load_dotenv()
  p=argparse.ArgumentParser(description="Manage ASM web users and serve the authenticated console")
  sub=p.add_subparsers(dest="command",required=True);sub.add_parser("init-db")
- u=sub.add_parser("create-user");u.add_argument("--username",required=True);u.add_argument("--role",choices=["admin","analyst","viewer"],default="viewer")
+ u=sub.add_parser("create-user");u.add_argument("--username",required=True);u.add_argument("--role",choices=["admin","analyst","viewer"],default="viewer");u.add_argument("--email")
  m=sub.add_parser("mfa-enroll");m.add_argument("--username",required=True)
  sub.add_parser("mfa-key")
  rt=sub.add_parser("password-reset-token");rt.add_argument("--username",required=True)
@@ -156,7 +198,7 @@ def main():
   import getpass
   pw=getpass.getpass("New password (minimum 14 characters): ");confirm=getpass.getpass("Confirm password: ")
   if pw!=confirm:p.error("passwords do not match")
-  create_user(a.username,pw,generate_password_hash,a.role,db);print("Created "+a.role+" user "+a.username)
+  create_user(a.username,pw,generate_password_hash,a.role,db,email=a.email);print("Created "+a.role+" user "+a.username)
  elif a.command=="mfa-key":
   from cryptography.fernet import Fernet
   print(Fernet.generate_key().decode())
