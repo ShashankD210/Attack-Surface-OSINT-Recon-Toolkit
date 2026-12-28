@@ -20,9 +20,9 @@ class ProviderHandlerTests(unittest.TestCase):
 
     def test_jira_create_and_reconcile_use_same_correlation_marker(self):
         session = Mock()
-        created = Mock()
+        created = Mock(status_code=201)
         created.json.return_value = {"key": "SEC-42"}
-        found = Mock()
+        found = Mock(status_code=200)
         found.json.return_value = {"issues": [{"key": "SEC-42"}]}
         session.request.side_effect = [created, found]
         with patch.object(providers, "get_secret", side_effect=lambda k: self.secrets[k]):
@@ -33,9 +33,9 @@ class ProviderHandlerTests(unittest.TestCase):
 
     def test_servicenow_create_and_reconcile(self):
         session = Mock()
-        created = Mock()
+        created = Mock(status_code=201)
         created.json.return_value = {"result": {"number": "INC001", "sys_id": "abc123"}}
-        found = Mock()
+        found = Mock(status_code=200)
         found.json.return_value = {"result": [{"number": "INC001", "sys_id": "abc123"}]}
         session.request.side_effect = [created, found]
         with patch.object(providers, "get_secret", side_effect=lambda k: self.secrets[k]):
@@ -53,7 +53,7 @@ class ProviderHandlerTests(unittest.TestCase):
 
     def test_multiple_reconciliation_matches_fail_closed(self):
         session = Mock()
-        response = Mock()
+        response = Mock(status_code=200)
         response.json.return_value = {"issues": [{"key": "SEC-1"}, {"key": "SEC-2"}]}
         session.request.return_value = response
         with patch.object(providers, "get_secret", side_effect=lambda k: self.secrets[k]):

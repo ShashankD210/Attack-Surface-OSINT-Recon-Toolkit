@@ -10,9 +10,9 @@ import json
 from datetime import datetime, timezone
 
 try:
-    from .postgres_store import tenant_connection, normalize_target, authorize_target
+    from .postgres_store import tenant_connection, authenticated_tenant_connection, normalize_target, authorize_target
 except ImportError:
-    from postgres_store import tenant_connection, normalize_target, authorize_target
+    from postgres_store import tenant_connection, authenticated_tenant_connection, normalize_target, authorize_target
 
 
 def _canonical_inventory(inventory):
@@ -30,11 +30,14 @@ def _canonical_inventory(inventory):
 
 
 def save_inventory_snapshot(user_id, organization_id, target, inventory, *,
-                            scan_id=None, dsn=None):
+                            scan_id=None, dsn=None, session_epoch=None):
     normalized = normalize_target(target)
     encoded, asset_count = _canonical_inventory(inventory)
     digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-    with tenant_connection(user_id, organization_id, dsn) as (db, membership):
+    context = (authenticated_tenant_connection(user_id, session_epoch, organization_id, dsn)
+               if session_epoch is not None else tenant_connection(user_id, organization_id, dsn))
+    with context as context_result:
+        db, membership = (context_result[0], context_result[2]) if session_epoch is not None else context_result
         if membership["role"] not in {"admin", "analyst"}:
             raise PermissionError("organization analyst or admin role required")
         authorize_target(db, organization_id, normalized)

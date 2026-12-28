@@ -5,7 +5,7 @@ import logging
 import os
 import signal
 import time
-from .postgres_auth import get_user_by_id, list_user_organizations
+from .postgres_service_identity import authenticate_service_principal
 from .postgres_outbox_worker import run_once
 from .postgres_ticket_providers import HANDLERS, RECONCILERS
 from .runtime_secrets import get_secret
@@ -19,17 +19,14 @@ def _stop(_signum, _frame):
     _STOP = True
 
 
-def run(*, user_id, organization_id, dsn, poll_seconds=5.0):
-    user = get_user_by_id(user_id, dsn)
-    if not user or not user.get("active"):
-        raise RuntimeError("worker identity must be an active PostgreSQL user")
-    orgs = list_user_organizations(user_id, dsn)
-    if not any(str(org["id"]) == str(organization_id) for org in orgs):
-        raise RuntimeError("worker identity is not an active member of configured organization")
-    epoch = int(user["session_epoch"])
+def run(*, token, dsn, poll_seconds=5.0):
     while not _STOP:
         try:
-            counts = run_once(user_id, organization_id, session_epoch=epoch,
+            principal = authenticate_service_principal(token, dsn)
+            if not principal:
+                raise RuntimeError("worker service principal is revoked, inactive or not authorized")
+            counts = run_once(principal["user_id"], principal["organization_id"],
+                session_epoch=principal["session_epoch"],
                 handlers=HANDLERS, reconcilers=RECONCILERS, dsn=dsn,
                 limit=20, lease_seconds=90, max_attempts=8)
             if counts["claimed"]:
@@ -42,15 +39,14 @@ def run(*, user_id, organization_id, dsn, poll_seconds=5.0):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--user-id", type=int, default=int(os.environ.get("AST_WORKER_USER_ID", "0")))
-    parser.add_argument("--organization-id", default=os.environ.get("AST_WORKER_ORGANIZATION_ID", ""))
-    args = parser.parse_args()
+    parser.parse_args()
     dsn = get_secret("AST_DATABASE_URL", required=False) or ""
-    if not args.user_id or not args.organization_id or not dsn.startswith(("postgresql://", "postgres://")):
-        parser.error("AST_WORKER_USER_ID, AST_WORKER_ORGANIZATION_ID and AST_DATABASE_URL are required")
+    token = get_secret("AST_WORKER_TOKEN", required=False) or ""
+    if not token or not dsn.startswith(("postgresql://", "postgres://")):
+        parser.error("AST_WORKER_TOKEN and AST_DATABASE_URL are required")
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
-    run(user_id=args.user_id, organization_id=args.organization_id, dsn=dsn)
+    run(token=token, dsn=dsn)
 
 
 if __name__ == "__main__":

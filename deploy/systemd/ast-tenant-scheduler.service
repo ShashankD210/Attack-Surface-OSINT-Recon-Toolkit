@@ -1,0 +1,27 @@
+[Unit]
+Description=Attack Surface Toolkit tenant-aware PostgreSQL scheduler
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ast
+Group=ast
+WorkingDirectory=/opt/attack-surface-toolkit
+EnvironmentFile=/etc/ast/scheduler.env
+LoadCredential=AST_DATABASE_URL:/etc/ast/secrets/AST_DATABASE_URL
+LoadCredential=AST_SCHEDULER_TOKEN:/etc/ast/secrets/AST_SCHEDULER_TOKEN
+Environment=AST_CREDENTIALS_DIR=/run/credentials/ast-tenant-scheduler.service
+ExecStart=/usr/bin/python3 -m scripts.tenant_scheduler --enable --config /etc/ast/config.toml
+Restart=always
+RestartSec=10
+TimeoutStopSec=45
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/ast
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -7,7 +7,9 @@ left intact for rollback and is never mixed into a PostgreSQL request.
 """
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import json
 import os
 from datetime import datetime, timezone
@@ -16,7 +18,7 @@ from pathlib import Path
 
 import pyotp
 from cryptography.fernet import Fernet, InvalidToken
-from flask import Flask, abort, flash, g, redirect, render_template_string, request, session, url_for
+from flask import Flask, Response, abort, flash, g, redirect, render_template_string, request, session, url_for
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -26,14 +28,24 @@ try:
     from .postgres_store import authenticated_tenant_connection, connect, migrate
     from .postgres_services import list_work_items, list_scans, update_work_item
     from .postgres_inventory import _canonical_inventory
+    from .postgres_repository import PostgresRepository
+    from .runtime_secrets import get_secret
 except ImportError:
     import postgres_auth as auth
     from email_delivery import send_password_reset_email
     from postgres_store import authenticated_tenant_connection, connect, migrate
     from postgres_services import list_work_items, list_scans, update_work_item
     from postgres_inventory import _canonical_inventory
+    from postgres_repository import PostgresRepository
+    from runtime_secrets import get_secret
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _csv_cell(value):
+    """Neutralize spreadsheet formula prefixes in untrusted exported values."""
+    value = "" if value is None else str(value)
+    return "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
 
 
 def _identity_hash(kind, value):
@@ -43,7 +55,7 @@ def _identity_hash(kind, value):
 def _mfa_valid(user, code, dsn):
     code = str(code or "").strip()
     if user.get("mfa_enabled") and user.get("mfa_secret"):
-        key = os.environ.get("AST_MFA_FERNET_KEY", "")
+        key = get_secret("AST_MFA_FERNET_KEY", required=False) or ""
         if not key:
             raise RuntimeError("AST_MFA_FERNET_KEY is required for MFA verification")
         try:
@@ -87,10 +99,10 @@ def _audit_auth(user_id, action, details=None, dsn=None):
 
 
 def create_app(config_path=None):
-    dsn = os.environ.get("AST_DATABASE_URL", "").strip()
+    dsn = (get_secret("AST_DATABASE_URL", required=False) or "").strip()
     if not dsn.startswith(("postgresql://", "postgres://")):
         raise RuntimeError("AST_DATABASE_URL must be a PostgreSQL URL when AST_WEB_BACKEND=postgres")
-    secret = os.environ.get("AST_WEB_SECRET_KEY", "")
+    secret = get_secret("AST_WEB_SECRET_KEY", required=False) or ""
     if len(secret) < 32:
         raise RuntimeError("Set AST_WEB_SECRET_KEY to a random value of at least 32 characters")
     secure_value = os.environ.get("AST_COOKIE_SECURE", "0").strip()
@@ -102,9 +114,10 @@ def create_app(config_path=None):
     # Migration is an explicit deployment step. Never run schema DDL with the web
     # application's restricted RLS role.
     if os.environ.get("AST_POSTGRES_AUTO_MIGRATE", "0") == "1":
-        if not os.environ.get("AST_DATABASE_MIGRATOR_URL"):
+        migrator_dsn = get_secret("AST_DATABASE_MIGRATOR_URL", required=False)
+        if not migrator_dsn:
             raise RuntimeError("AST_DATABASE_MIGRATOR_URL is required for auto-migration")
-        migrate(os.environ["AST_DATABASE_MIGRATOR_URL"])
+        migrate(migrator_dsn)
 
     try:
         from .web_platform import PAGE, LOGIN, RESET_REQUEST, RESET_FORM
@@ -346,5 +359,146 @@ def create_app(config_path=None):
             abort(400, str(exc))
         flash("Work item updated.")
         return redirect(url_for("dashboard"))
+
+
+    @app.get("/reports/inventory.json")
+    @tenant_required
+    def download_inventory_json():
+        user = g.asm_user
+        with authenticated_tenant_connection(user["id"], user["session_epoch"],
+                                             user["organization_id"], dsn) as (db, _, _):
+            snapshot = db.execute(
+                """SELECT inventory,asset_count,content_sha256 FROM inventory_snapshots
+                   ORDER BY created_at DESC LIMIT 1"""
+            ).fetchone()
+        if snapshot is None:
+            abort(404)
+        encoded, count = _canonical_inventory(snapshot["inventory"])
+        digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        if count != snapshot["asset_count"] or digest != snapshot["content_sha256"].strip():
+            raise RuntimeError("tenant inventory snapshot integrity check failed")
+        return Response(encoded, mimetype="application/json",
+                        headers={"Content-Disposition": 'attachment; filename="inventory.json"',
+                                 "Cache-Control": "no-store"})
+
+    @app.get("/reports/inventory.csv")
+    @tenant_required
+    def download_inventory_csv():
+        user = g.asm_user
+        with authenticated_tenant_connection(user["id"], user["session_epoch"],
+                                             user["organization_id"], dsn) as (db, _, _):
+            snapshot = db.execute(
+                """SELECT inventory,asset_count,content_sha256 FROM inventory_snapshots
+                   ORDER BY created_at DESC LIMIT 1"""
+            ).fetchone()
+        if snapshot is None:
+            abort(404)
+        encoded, count = _canonical_inventory(snapshot["inventory"])
+        digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        if count != snapshot["asset_count"] or digest != snapshot["content_sha256"].strip():
+            raise RuntimeError("tenant inventory snapshot integrity check failed")
+        stream = io.StringIO()
+        writer = csv.writer(stream)
+        writer.writerow(["type", "value", "target", "risk_score", "confidence", "assessment"])
+        for asset in snapshot["inventory"].get("assets", []):
+            writer.writerow([_csv_cell(asset.get("type")), _csv_cell(asset.get("value")),
+                             _csv_cell(snapshot["inventory"].get("target")),
+                             _csv_cell(asset.get("risk_score")), _csv_cell(asset.get("confidence")),
+                             _csv_cell(asset.get("assessment"))])
+        return Response(stream.getvalue(), mimetype="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="inventory.csv"',
+                                 "Cache-Control": "no-store"})
+
+    @app.get("/reports/scans.csv")
+    @tenant_required
+    def download_scans_csv():
+        user = g.asm_user
+        with authenticated_tenant_connection(user["id"], user["session_epoch"],
+                                             user["organization_id"], dsn) as (db, _, _):
+            rows = db.execute(
+                """SELECT scan_id,target,mode,status,started_at,finished_at,asset_count,
+                          risk_summary,error FROM scans ORDER BY started_at DESC LIMIT 5000"""
+            ).fetchall()
+        stream = io.StringIO()
+        writer = csv.writer(stream)
+        writer.writerow(["scan_id", "target", "mode", "status", "started_at",
+                         "finished_at", "asset_count", "risk_summary", "error"])
+        for row in rows:
+            writer.writerow([_csv_cell(row["scan_id"]), _csv_cell(row["target"]),
+                             _csv_cell(row["mode"]), _csv_cell(row["status"]),
+                             _csv_cell(row["started_at"]), _csv_cell(row["finished_at"]),
+                             _csv_cell(row["asset_count"]),
+                             _csv_cell(json.dumps(row["risk_summary"], sort_keys=True)),
+                             _csv_cell(row["error"])])
+        return Response(stream.getvalue(), mimetype="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="scans.csv"',
+                                 "Cache-Control": "no-store"})
+
+    @app.route("/admin/users", methods=["GET", "POST"])
+    @tenant_required
+    def admin_users():
+        user = g.asm_user
+        if user["role"] != "admin":
+            abort(403)
+        repository = PostgresRepository(dsn)
+        if request.method == "POST":
+            username = request.form.get("username", "").strip()
+            password = request.form.get("password", "")
+            role = request.form.get("role", "viewer")
+            email = request.form.get("email", "").strip() or None
+            if len(password) < 14:
+                abort(400, "password must contain at least 14 characters")
+            try:
+                repository.create_user(user["id"], user["session_epoch"],
+                    user["organization_id"], username=username,
+                    password_hash=generate_password_hash(password), role=role, email=email)
+            except (ValueError, PermissionError) as exc:
+                abort(400, str(exc))
+            flash("User created.")
+            return redirect(url_for("admin_users"))
+        users = repository.list_users(user["id"], user["session_epoch"],
+                                      user["organization_id"])
+        return render_template_string(
+            """<!doctype html><title>Workspace users</title><h1>Workspace users</h1>
+            <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input name="username" maxlength="80" required placeholder="Username">
+            <input name="email" type="email" placeholder="Email">
+            <input name="password" type="password" minlength="14" required placeholder="Temporary password">
+            <select name="role"><option>viewer</option><option>analyst</option><option>admin</option></select>
+            <button>Create user</button></form>
+            <table><tr><th>Username</th><th>Email</th><th>Role</th><th>Membership active</th><th>Update</th></tr>
+            {% for item in users %}<tr><td>{{ item.username }}</td><td>{{ item.email or '' }}</td>
+            <td>{{ item.organization_role }}</td><td>{{ item.membership_active }}</td><td><form method="post" action="{{ url_for('update_admin_user', target_user_id=item.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><select name="role">
+            <option value="viewer" {% if item.organization_role=='viewer' %}selected{% endif %}>viewer</option>
+            <option value="analyst" {% if item.organization_role=='analyst' %}selected{% endif %}>analyst</option>
+            <option value="admin" {% if item.organization_role=='admin' %}selected{% endif %}>admin</option></select>
+            <select name="active"><option value="1" {% if item.membership_active %}selected{% endif %}>active</option>
+            <option value="0" {% if not item.membership_active %}selected{% endif %}>inactive</option></select><button>Save</button></form></td></tr>{% endfor %}</table>""",
+            users=users)
+
+    @app.post("/admin/users/<int:target_user_id>")
+    @tenant_required
+    def update_admin_user(target_user_id):
+        user = g.asm_user
+        if user["role"] != "admin":
+            abort(403)
+        active_value = request.form.get("active")
+        if active_value is not None and active_value not in {"0", "1"}:
+            abort(400, "active must be 0 or 1")
+        active = None if active_value is None else active_value == "1"
+        role = request.form.get("role") or None
+        email = request.form.get("email") if "email" in request.form else None
+        password = request.form.get("password", "")
+        password_hash = generate_password_hash(password) if password else None
+        try:
+            PostgresRepository(dsn).update_user(
+                user["id"], user["session_epoch"], user["organization_id"],
+                target_user_id, role=role, active=active, email=email,
+                password_hash=password_hash)
+        except (ValueError, PermissionError, LookupError) as exc:
+            abort(400, str(exc))
+        flash("User updated.")
+        return redirect(url_for("admin_users"))
 
     return app

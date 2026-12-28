@@ -8,6 +8,7 @@ routes are migrated and staging is validated.
 """
 from __future__ import annotations
 
+import psycopg
 from . import postgres_auth, postgres_outbox, postgres_services
 from .postgres_store import authenticated_tenant_connection, connect, add_member
 
@@ -136,9 +137,9 @@ class PostgresRepository:
                 raise PermissionError("organization admin role required")
             rows = db.execute(
                 """SELECT u.id,u.username,u.email,u.role,u.active,u.mfa_enabled,
-                          u.session_epoch,m.role AS organization_role
+                          u.session_epoch,m.role AS organization_role,m.active AS membership_active
                    FROM users u JOIN organization_memberships m ON m.user_id=u.id
-                   WHERE m.organization_id=%s AND m.active=TRUE
+                   WHERE m.organization_id=%s
                    ORDER BY u.username LIMIT %s""",
                 (membership["organization_id"], limit),
             ).fetchall()
@@ -156,11 +157,14 @@ class PostgresRepository:
         with self.authenticated_transaction(actor_id, session_epoch, organization_id) as (db, _, membership):
             if membership["role"] != "admin":
                 raise PermissionError("organization admin role required")
-            row = db.execute(
-                """INSERT INTO users(username,email,password_hash,role)
-                   VALUES(%s,%s,%s,'viewer') RETURNING id,username,email,role,active,session_epoch""",
-                (username, email, password_hash),
-            ).fetchone()
+            try:
+                row = db.execute(
+                    """INSERT INTO users(username,email,password_hash,role)
+                       VALUES(%s,%s,%s,'viewer') RETURNING id,username,email,role,active,session_epoch""",
+                    (username, email, password_hash),
+                ).fetchone()
+            except psycopg.IntegrityError as exc:
+                raise ValueError("username already exists") from exc
             add_member(db, organization_id, row["id"], role)
             db.execute(
                 """INSERT INTO audit_events
@@ -180,8 +184,8 @@ class PostgresRepository:
             if membership["role"] != "admin":
                 raise PermissionError("organization admin role required")
             member = db.execute(
-                """SELECT role FROM organization_memberships
-                   WHERE organization_id=%s AND user_id=%s AND active=TRUE FOR UPDATE""",
+                """SELECT role,active FROM organization_memberships
+                   WHERE organization_id=%s AND user_id=%s FOR UPDATE""",
                 (membership["organization_id"], int(target_user_id)),
             ).fetchone()
             if member is None:
@@ -204,17 +208,28 @@ class PostgresRepository:
                 row = db.execute(
                     """SELECT u.id,u.username,u.email,u.role,u.active,u.session_epoch
                        FROM users u JOIN organization_memberships m ON m.user_id=u.id
-                       WHERE u.id=%s AND m.organization_id=%s AND m.active=TRUE""",
+                       WHERE u.id=%s AND m.organization_id=%s""",
                     (int(target_user_id), membership["organization_id"]),
                 ).fetchone()
             if row is None:
                 raise LookupError("active organization member not found")
+            next_role = role if role is not None else member["role"]
+            next_active = active if active is not None else member["active"]
+            if member["role"] == "admin" and member["active"] and (
+                    next_role != "admin" or not next_active):
+                remaining = db.execute(
+                    """SELECT count(*) AS n FROM organization_memberships
+                       WHERE organization_id=%s AND active=TRUE AND role='admin'
+                         AND user_id<>%s""",
+                    (membership["organization_id"], int(target_user_id)),
+                ).fetchone()["n"]
+                if int(remaining) < 1:
+                    raise ValueError("cannot remove or deactivate the last organization admin")
             if role is not None or active is not None:
                 db.execute(
                     """UPDATE organization_memberships SET role=%s,active=%s
                        WHERE organization_id=%s AND user_id=%s""",
-                    (role if role is not None else member["role"],
-                     active if active is not None else True,
+                    (next_role, next_active,
                      membership["organization_id"], int(target_user_id)),
                 )
             db.execute(
