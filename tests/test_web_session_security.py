@@ -1,0 +1,91 @@
+"""Route-level regression tests for Flask session and security boundaries."""
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from werkzeug.security import generate_password_hash
+
+from scripts.platform_services import connect, create_user
+from scripts.web_platform import create_app
+
+
+class FlaskSessionSecurityTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tempdir.cleanup)
+        self.db = Path(self.tempdir.name) / "platform.sqlite3"
+        self.env = patch.dict(os.environ, {
+            "AST_PLATFORM_DB": str(self.db),
+            "AST_WEB_SECRET_KEY": "test-secret-key-long-enough-for-route-security-tests",
+            "AST_COOKIE_SECURE": "0",
+        })
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        create_user(
+            "session_viewer",
+            "very-long-test-password-123",
+            generate_password_hash,
+            "viewer",
+            self.db,
+        )
+        self.app = create_app()
+        self.client = self.app.test_client()
+
+    def login(self):
+        return self.client.post(
+            "/login",
+            data={"username": "session_viewer", "password": "very-long-test-password-123"},
+        )
+
+    def test_session_epoch_change_invalidates_existing_session(self):
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        self.assertEqual(self.login().status_code, 302)
+        with self.client.session_transaction() as session:
+            self.assertIn("user_id", session)
+        with connect(self.db) as db:
+            db.execute("UPDATE users SET session_epoch=session_epoch+1 WHERE username=?",
+                       ("session_viewer",))
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login", response.headers["Location"])
+        with self.client.session_transaction() as session:
+            self.assertNotIn("user_id", session)
+
+    def test_logout_is_post_only_and_clears_session(self):
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        self.assertEqual(self.login().status_code, 302)
+        self.assertEqual(self.client.get("/logout").status_code, 405)
+        response = self.client.post("/logout")
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login", response.headers["Location"])
+        with self.client.session_transaction() as session:
+            self.assertNotIn("user_id", session)
+
+    def test_csrf_is_enabled_by_default_for_logout(self):
+        self.assertEqual(self.login().status_code, 302)
+        response = self.client.post("/logout")
+        self.assertEqual(response.status_code, 400)
+
+    def test_security_headers_are_set_on_login_response(self):
+        response = self.client.get("/login")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(response.headers["X-Frame-Options"], "DENY")
+        self.assertEqual(response.headers["Referrer-Policy"], "same-origin")
+        self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+
+    def test_metrics_endpoint_requires_bearer_token(self):
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        self.assertEqual(self.client.get("/metrics").status_code, 401)
+        with patch.dict(os.environ, {"AST_METRICS_TOKEN": "test-metrics-secret"}):
+            response = self.client.get(
+                "/metrics", headers={"Authorization": "Bearer test-metrics-secret"}
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("asm_scans_total", response.get_data(as_text=True))
+
+
+if __name__ == "__main__":
+    unittest.main()
