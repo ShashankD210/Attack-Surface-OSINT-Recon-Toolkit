@@ -1,4 +1,4 @@
-.PHONY: help setup run run-active run-quick run-no-pdf clean test dist history export-defectdojo docker-build docker-run web web-user scheduler work-items retention tickets
+.PHONY: help setup run run-active run-quick run-no-pdf clean test dist history export-defectdojo docker-build docker-run web web-user scheduler work-items retention tickets postgres-migrate
 VENV := scripts/venv
 PY := $(VENV)/bin/python
 SHELL := /bin/bash
@@ -29,6 +29,10 @@ tickets:
 	$(PY) scripts/ticket_integrations.py "$(PROVIDER)" $(if $(filter 1,$(APPLY)),--apply,)
 retention:
 	$(PY) scripts/retention.py
+
+postgres-migrate:
+	@test -n "$(AST_DATABASE_URL)" || (echo "Set AST_DATABASE_URL to a PostgreSQL migration DSN"; exit 1)
+	AST_DATABASE_URL="$(AST_DATABASE_URL)" $(PY) -m scripts.postgres_store migrate
 web-user:
 	@test -n "$(USERNAME)" || (echo "Usage: make web-user USERNAME=admin ROLE=admin"; exit 1)
 	$(PY) scripts/web_platform.py create-user --username "$(USERNAME)" --role "$(or $(ROLE),viewer)"
