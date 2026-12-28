@@ -1,0 +1,128 @@
+"""Tenant-scoped PostgreSQL runtime services.
+
+These functions are deliberately explicit about the authenticated user and selected
+organization. Every operation verifies membership and runs inside a transaction-local
+RLS context. They are a safe service layer for incremental runtime adoption; the
+legacy Flask/SQLite call sites are not switched automatically by this module.
+"""
+from __future__ import annotations
+
+import json
+from datetime import date
+from uuid import uuid4
+
+from .postgres_store import tenant_connection, authorize_target
+from .platform_services import STATUSES
+
+
+def _audit(db, actor, action, object_type, object_id=None, details=None):
+    db.execute(
+        """INSERT INTO audit_events
+           (organization_id,actor,action,object_type,object_id,details)
+           VALUES(current_setting('app.current_org_id')::uuid,%s,%s,%s,%s,%s::jsonb)""",
+        (str(actor), action, object_type,
+         str(object_id) if object_id is not None else None,
+         json.dumps(details or {}, ensure_ascii=False)),
+    )
+
+
+def list_work_items(user_id, organization_id, *, limit=200, status=None, dsn=None):
+    if status is not None and status not in STATUSES:
+        raise ValueError("invalid status")
+    limit = max(1, min(int(limit), 1000))
+    with tenant_connection(user_id, organization_id, dsn) as (db, membership):
+        query = "SELECT * FROM work_items"
+        params = []
+        if status:
+            query += " WHERE status=%s"
+            params.append(status)
+        query += " ORDER BY risk_score DESC,updated_at DESC LIMIT %s"
+        params.append(limit)
+        return [dict(row) for row in db.execute(query, params).fetchall()]
+
+
+def update_work_item(user_id, organization_id, item_id, *, status=None,
+                     assigned_to=None, due_date=None, note=None, dsn=None):
+    if status is not None and status not in STATUSES:
+        raise ValueError("invalid status")
+    if due_date:
+        try:
+            if date.fromisoformat(due_date).isoformat() != due_date:
+                raise ValueError()
+        except ValueError as exc:
+            raise ValueError("due date must use YYYY-MM-DD") from exc
+    with tenant_connection(user_id, organization_id, dsn) as (db, membership):
+        if membership["role"] not in {"admin", "analyst"}:
+            raise PermissionError("organization analyst or admin role required")
+        row = db.execute(
+            "SELECT * FROM work_items WHERE id=%s FOR UPDATE", (int(item_id),)
+        ).fetchone()
+        if row is None:
+            raise LookupError("work item not found")
+        notes = row["notes"]
+        if note:
+            notes = (notes + "\n" if notes else "") + str(note)[:2000]
+        updated = db.execute(
+            """UPDATE work_items SET status=%s,assigned_to=%s,due_date=%s,
+               notes=%s,updated_at=now() WHERE id=%s RETURNING *""",
+            (status if status is not None else row["status"],
+             assigned_to if assigned_to is not None else row["assigned_to"],
+             due_date if due_date is not None else row["due_date"],
+             notes, int(item_id)),
+        ).fetchone()
+        _audit(db, user_id, "update", "work_item", item_id,
+               {"status": status, "assigned_to": assigned_to,
+                "due_date": due_date, "note_added": bool(note)})
+        return dict(updated)
+
+
+def list_scans(user_id, organization_id, *, limit=50, target=None, dsn=None):
+    limit = max(1, min(int(limit), 500))
+    with tenant_connection(user_id, organization_id, dsn) as (db, _):
+        if target is None:
+            rows = db.execute(
+                "SELECT * FROM scans ORDER BY started_at DESC LIMIT %s", (limit,)
+            ).fetchall()
+        else:
+            rows = db.execute(
+                "SELECT * FROM scans WHERE target=%s ORDER BY started_at DESC LIMIT %s",
+                (target, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def start_scan(user_id, organization_id, target, mode, output_dir=None, dsn=None):
+    if mode not in {"passive", "active"}:
+        raise ValueError("mode must be passive or active")
+    with tenant_connection(user_id, organization_id, dsn) as (db, _):
+        authorize_target(db, organization_id, target)
+        scan_id = str(uuid4())
+        db.execute(
+            """INSERT INTO scans(scan_id,organization_id,target,started_at,status,mode,output_dir)
+               VALUES(%s,%s,%s,now(),'running',%s,%s)""",
+            (scan_id, str(organization_id), target, mode, output_dir),
+        )
+        _audit(db, user_id, "scan_started", "scan", scan_id,
+               {"target": target, "mode": mode})
+        return scan_id
+
+
+def finish_scan(user_id, organization_id, scan_id, *, status, asset_count=0,
+                risk_summary=None, error=None, dsn=None):
+    if status not in {"completed", "failed", "cancelled"}:
+        raise ValueError("invalid terminal scan status")
+    if int(asset_count) < 0:
+        raise ValueError("asset_count cannot be negative")
+    with tenant_connection(user_id, organization_id, dsn) as (db, _):
+        row = db.execute(
+            """UPDATE scans SET finished_at=now(),status=%s,asset_count=%s,
+               risk_summary=%s::jsonb,error=%s
+               WHERE scan_id=%s RETURNING scan_id""",
+            (status, int(asset_count), json.dumps(risk_summary or {}),
+             str(error)[:2000] if error else None, str(scan_id)),
+        ).fetchone()
+        if row is None:
+            raise LookupError("scan not found")
+        _audit(db, user_id, "scan_finished", "scan", scan_id,
+               {"status": status, "asset_count": int(asset_count)})
+        return row["scan_id"]
