@@ -125,8 +125,10 @@ and a dead-letter terminal state. A worker must reconcile provider-side
 ambiguous outcomes before enqueueing a new operation; the outbox cannot make
 a non-idempotent third-party API exactly-once by itself.
 
-Enqueue should be performed in the same transaction as the domain change that
-requires external delivery. The current CLI ticket integration is still
+Use `enqueue_in_transaction(db, ...)` inside the already-authorized tenant
+transaction when the domain change and delivery event must commit atomically.
+The convenience `enqueue(...)` function opens its own tenant transaction and
+is intended for independent enqueue operations. The current CLI ticket integration is still
 SQLite-backed and is not automatically routed through this outbox. Production
 adoption requires a PostgreSQL-backed integration worker, provider-side
 idempotency/reconciliation, and a restricted application-role test.
