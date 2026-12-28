@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Authenticated local web console for scan history and remediation tracking."""
-import argparse,os,hmac
+import argparse,os,hmac,hashlib
 from functools import wraps
 from datetime import datetime,timezone
 from pathlib import Path
@@ -9,9 +9,11 @@ from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash,generate_password_hash
 try:
  from .platform_services import audit,connect,create_user,init_db,list_work_items,update_work_item,STATUSES
+ from .auth_security import init_auth_schema,login_is_locked,record_login_failure,clear_login_failures,issue_password_reset,consume_password_reset,enroll_totp,verify_totp,verify_recovery_code
  from .platform_core import ScanHistory,load_config,load_dotenv
 except ImportError:
  from platform_services import audit,connect,create_user,init_db,list_work_items,update_work_item,STATUSES
+ from auth_security import init_auth_schema,login_is_locked,record_login_failure,clear_login_failures,issue_password_reset,consume_password_reset,enroll_totp,verify_totp,verify_recovery_code
  from platform_core import ScanHistory,load_config,load_dotenv
 ROOT=Path(__file__).resolve().parents[1]
 PAGE="""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ASM Operations</title><style>body{font:15px system-ui;background:#10141d;color:#e8edf5;margin:0}header,main{max-width:1200px;margin:auto;padding:22px}header{border-bottom:1px solid #30394b}a{color:#9cc3ff}.muted{color:#a5afc2}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}.card,section{background:#1a2230;border:1px solid #30394b;border-radius:9px;padding:15px;margin:12px 0}.num{font-size:26px;font-weight:700}table{border-collapse:collapse;width:100%;min-width:780px}th,td{text-align:left;padding:9px;border-bottom:1px solid #30394b}input,select,button{font:inherit;padding:8px;border-radius:5px;border:1px solid #526079;background:#101722;color:#edf2fa}button{cursor:pointer;background:#2d4770}.wrap{overflow:auto}.flash{background:#493b22;padding:9px;margin:8px 0;border-radius:6px}.right{float:right}</style></head><body>
@@ -23,14 +25,14 @@ PAGE="""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="v
 {% for item in items %}<tr><td>{{ item.target }}</td><td>{{ item.asset_type }} · {{ item.asset_value }}</td><td>{{ item.risk_score }}</td><td>{{ item.confidence }}</td><td>{{ item.status }}</td><td>{{ item.assigned_to or '—' }}</td><td>{{ item.due_date or '—' }}</td><td>{% if user.role != 'viewer' %}<form method="post" action="{{ url_for('update_item',item_id=item.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><select name="status">{% for st in statuses %}<option value="{{ st }}" {% if st==item.status %}selected{% endif %}>{{ st }}</option>{% endfor %}</select><input name="assigned_to" placeholder="Owner" value="{{ item.assigned_to or '' }}"><input name="due_date" type="date" value="{{ item.due_date or '' }}"><button>Save</button></form>{% else %}Read only{% endif %}</td></tr>{% else %}<tr><td colspan="8">No tracked work items yet.</td></tr>{% endfor %}</table></div></section>
 <section><h2>Latest inventory</h2><div class="wrap"><table><tr><th>Type</th><th>Asset</th><th>Risk</th><th>Confidence</th><th>Assessment</th></tr>{% for asset in assets[:100] %}<tr><td>{{ asset.type }}</td><td>{{ asset.value }}</td><td>{{ asset.risk_score }}</td><td>{{ asset.confidence }}</td><td>{{ asset.assessment }}</td></tr>{% else %}<tr><td colspan="5">No inventory found.</td></tr>{% endfor %}</table></div></section>
 </main></body></html>"""
-LOGIN="""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ASM Sign in</title><style>body{font:16px system-ui;background:#10141d;color:#edf2fa;display:grid;place-items:center;min-height:100vh}.box{background:#1a2230;padding:28px;border-radius:10px;width:min(360px,90vw)}input,button{box-sizing:border-box;width:100%;padding:11px;margin:8px 0;border-radius:6px;border:1px solid #526079;background:#101722;color:white}button{background:#31538a;cursor:pointer}</style><div class="box"><h1>ASM Operations</h1><p>Sign in to your workspace.</p>{% with messages=get_flashed_messages() %}{% for m in messages %}<p>{{ m }}</p>{% endfor %}{% endwith %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="username" autocomplete="username" required placeholder="Username"><input name="password" type="password" autocomplete="current-password" required placeholder="Password"><button>Sign in</button></form></div></html>"""
+LOGIN="""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ASM Sign in</title><style>body{font:16px system-ui;background:#10141d;color:#edf2fa;display:grid;place-items:center;min-height:100vh}.box{background:#1a2230;padding:28px;border-radius:10px;width:min(360px,90vw)}input,button{box-sizing:border-box;width:100%;padding:11px;margin:8px 0;border-radius:6px;border:1px solid #526079;background:#101722;color:white}button{background:#31538a;cursor:pointer}</style><div class="box"><h1>ASM Operations</h1><p>Sign in to your workspace.</p>{% with messages=get_flashed_messages() %}{% for m in messages %}<p>{{ m }}</p>{% endfor %}{% endwith %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="username" autocomplete="username" required placeholder="Username"><input name="password" type="password" autocomplete="current-password" required placeholder="Password"><input name="otp" inputmode="numeric" autocomplete="one-time-code" placeholder="Authenticator code (if enabled)"><button>Sign in</button></form></div></html>"""
 def create_app(config_path=None):
  load_dotenv()
  secret=os.environ.get("AST_WEB_SECRET_KEY")
  if not secret or len(secret)<32:raise RuntimeError("Set AST_WEB_SECRET_KEY to a random value of at least 32 characters.")
  cfg=load_config(config_path);app=Flask(__name__);app.secret_key=secret
  app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Lax",SESSION_COOKIE_SECURE=os.environ.get("AST_COOKIE_SECURE","0")=="1",PERMANENT_SESSION_LIFETIME=28800,MAX_CONTENT_LENGTH=1024*1024)
- CSRFProtect(app);db_path=os.environ.get("AST_PLATFORM_DB","reports/platform.sqlite3");init_db(db_path)
+ CSRFProtect(app);db_path=os.environ.get("AST_PLATFORM_DB","reports/platform.sqlite3");init_db(db_path);init_auth_schema(db_path)
  inventory_path=Path(os.environ.get("AST_INVENTORY_PATH","reports/reports/inventory.json"))
  if not inventory_path.is_absolute():inventory_path=ROOT/inventory_path
  history_path=cfg.get("output",{}).get("history_database","reports/scan-history.sqlite3")
@@ -94,12 +96,26 @@ def create_app(config_path=None):
  def login():
   if request.method=="POST":
    username=request.form.get("username","").strip()
+   source=request.remote_addr or "unknown"
+   identities=[hashlib.sha256(("account:"+username.casefold()).encode()).hexdigest(),
+               hashlib.sha256(("source:"+source).encode()).hexdigest(),
+               hashlib.sha256(("pair:"+username.casefold()+"|"+source).encode()).hexdigest()]
+   if any(login_is_locked(identity,db_path) for identity in identities):
+    flash("Sign-in temporarily unavailable. Try again later.")
+    return render_template_string(LOGIN),429
    with connect(db_path) as db:row=db.execute("SELECT * FROM users WHERE username=? AND active=1",(username,)).fetchone()
-   if row and check_password_hash(row["password_hash"],request.form.get("password","")):
+   valid=bool(row and check_password_hash(row["password_hash"],request.form.get("password","")))
+   if valid:
+    try:valid=verify_totp(row["id"],request.form.get("otp",""),db_path) or verify_recovery_code(row["id"],request.form.get("otp",""),db_path)
+    except RuntimeError:
+     app.logger.exception("MFA configuration error");valid=False
+   if valid:
+    for identity in identities:clear_login_failures(identity,db_path)
     session.clear();session["user_id"]=row["id"];session.permanent=True
     with connect(db_path) as db:db.execute("UPDATE users SET last_login=? WHERE id=?",(datetime.now(timezone.utc).isoformat(),row["id"]))
     audit(username,"login","user",username,path=db_path);return redirect(url_for("dashboard"))
-   audit(username or "unknown","login_failed","user",username or None,path=db_path);flash("Invalid username or password.")
+   for identity in identities:record_login_failure(identity,db_path)
+   audit(username or "unknown","login_failed","user",username or None,path=db_path);flash("Invalid username, password or authenticator code.")
   return render_template_string(LOGIN)
  @app.post("/logout")
  @login_required
@@ -130,13 +146,36 @@ def main():
  p=argparse.ArgumentParser(description="Manage ASM web users and serve the authenticated console")
  sub=p.add_subparsers(dest="command",required=True);sub.add_parser("init-db")
  u=sub.add_parser("create-user");u.add_argument("--username",required=True);u.add_argument("--role",choices=["admin","analyst","viewer"],default="viewer")
+ m=sub.add_parser("mfa-enroll");m.add_argument("--username",required=True)
+ sub.add_parser("mfa-key")
+ rt=sub.add_parser("password-reset-token");rt.add_argument("--username",required=True)
+ sub.add_parser("password-reset")
  s=sub.add_parser("serve");s.add_argument("--config");a=p.parse_args();db=os.environ.get("AST_PLATFORM_DB","reports/platform.sqlite3")
- if a.command=="init-db":init_db(db);print("Initialized platform database.")
+ if a.command=="init-db":init_auth_schema(db);print("Initialized platform and authentication databases.")
  elif a.command=="create-user":
   import getpass
   pw=getpass.getpass("New password (minimum 14 characters): ");confirm=getpass.getpass("Confirm password: ")
   if pw!=confirm:p.error("passwords do not match")
   create_user(a.username,pw,generate_password_hash,a.role,db);print("Created "+a.role+" user "+a.username)
+ elif a.command=="mfa-key":
+  from cryptography.fernet import Fernet
+  print(Fernet.generate_key().decode())
+ elif a.command=="mfa-enroll":
+  try:
+   uri,codes=enroll_totp(a.username,db)
+   print("Add this provisioning URI to an authenticator app:\n"+uri)
+   print("Store these one-time recovery codes securely; they are shown only once:\n"+"\n".join(codes))
+  except (RuntimeError,LookupError) as exc:p.error(str(exc))
+ elif a.command=="password-reset-token":
+  with connect(db) as conn:row=conn.execute("SELECT id FROM users WHERE username=? AND active=1",(a.username,)).fetchone()
+  if not row:p.error("active user not found")
+  print("Deliver this one-time token to the user through an approved secure channel (expires in 30 minutes):\n"+issue_password_reset(row["id"],db))
+ elif a.command=="password-reset":
+  import getpass
+  token=getpass.getpass("One-time reset token: ");pw=getpass.getpass("New password (minimum 14 characters): ");confirm=getpass.getpass("Confirm new password: ")
+  if pw!=confirm:p.error("passwords do not match")
+  try:consume_password_reset(token,pw,generate_password_hash,db);print("Password reset successful.")
+  except ValueError as exc:p.error(str(exc))
  else:
   app=create_app(a.config);app.run(host=os.environ.get("AST_WEB_HOST","127.0.0.1"),port=int(os.environ.get("AST_WEB_PORT","8000")),debug=False)
 if __name__=="__main__":main()

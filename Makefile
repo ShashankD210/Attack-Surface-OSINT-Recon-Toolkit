@@ -1,4 +1,4 @@
-.PHONY: help setup run run-active run-quick run-no-pdf clean test dist history export-defectdojo docker-build docker-run web web-user scheduler work-items retention
+.PHONY: help setup run run-active run-quick run-no-pdf clean test dist history export-defectdojo docker-build docker-run web web-user scheduler work-items retention tickets
 VENV := scripts/venv
 PY := $(VENV)/bin/python
 SHELL := /bin/bash
@@ -24,6 +24,9 @@ history:
 work-items:
 	$(PY) -c "from scripts.platform_services import list_work_items; [print(x) for x in list_work_items()]"
 
+tickets:
+	@test -n "$(PROVIDER)" || (echo "Usage: make tickets PROVIDER=jira|servicenow [APPLY=1]"; exit 1)
+	$(PY) scripts/ticket_integrations.py "$(PROVIDER)" $(if $(filter 1,$(APPLY)),--apply,)
 retention:
 	$(PY) scripts/retention.py
 web-user:
