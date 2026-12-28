@@ -33,9 +33,9 @@ class ProviderHandlerTests(unittest.TestCase):
 
     def test_servicenow_create_and_reconcile(self):
         session = Mock()
-        created = Mock()
+        created = Mock(status_code=201)
         created.json.return_value = {"result": {"number": "INC001", "sys_id": "abc123"}}
-        found = Mock()
+        found = Mock(status_code=200)
         found.json.return_value = {"result": [{"number": "INC001", "sys_id": "abc123"}]}
         session.request.side_effect = [created, found]
         with patch.object(providers, "get_secret", side_effect=lambda k: self.secrets[k]):
