@@ -6,7 +6,7 @@ Workers claim rows with SKIP LOCKED and a lease token; stale leases can be recla
 from __future__ import annotations
 
 import json
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from .postgres_store import tenant_connection
 
@@ -50,7 +50,6 @@ def claim(user_id, organization_id, *, limit=10, lease_seconds=60, dsn=None):
         raise ValueError("limit must be between 1 and 100")
     if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 10 <= lease_seconds <= 3600:
         raise ValueError("lease_seconds must be between 10 and 3600")
-    token = uuid4()
     with tenant_connection(user_id, organization_id, dsn) as (db, membership):
         if membership["role"] not in {"admin", "analyst"}:
             raise PermissionError("organization analyst or admin role required")
@@ -61,16 +60,16 @@ def claim(user_id, organization_id, *, limit=10, lease_seconds=60, dsn=None):
                    AND (status='pending' OR
                         (status='processing' AND leased_until<now()))
                  ORDER BY available_at,id
-                 FOR UPDATE SKIP LOCKED LIMIT %s
+                 LIMIT %s FOR UPDATE SKIP LOCKED
                )
                UPDATE integration_outbox q
                SET status='processing',attempts=q.attempts+1,
-                   lease_token=%s,leased_until=now()+(%s * interval '1 second'),
+                   lease_token=gen_random_uuid(),leased_until=now()+(%s * interval '1 second'),
                    updated_at=now()
                FROM candidates c WHERE q.id=c.id
                RETURNING q.id,q.provider,q.aggregate_type,q.aggregate_id,
                          q.dedupe_key,q.payload,q.attempts,q.lease_token,q.leased_until""",
-            (str(UUID(str(organization_id))), limit, str(token), lease_seconds),
+            (str(UUID(str(organization_id))), limit, lease_seconds),
         ).fetchall()
         return [dict(row) for row in rows]
 
