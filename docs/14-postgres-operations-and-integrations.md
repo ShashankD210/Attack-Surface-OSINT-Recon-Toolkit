@@ -58,6 +58,19 @@ approved password manager; never capture terminal output in logs or tickets.
 If TOTP confirmation fails, no MFA state is changed. Re-enrollment invalidates
 all existing sessions and replaces the prior recovery codes.
 
+## External ticket write safety gate
+
+External Jira and ServiceNow ticket creation is disabled by default. The
+outbox daemon leaves pending events untouched until an operator explicitly
+sets `AST_ENABLE_TICKET_WRITES=1` in its protected non-secret environment
+configuration and restarts the worker. Accepted opt-in values are `1`,
+`true`, `yes`, and `on` (case-insensitive). Any other or missing value
+keeps dispatch disabled. This gate applies to the background provider daemon;
+it does not delete or claim pending outbox records. Use the staging provider
+accounts and verify create/reconcile behavior before enabling the gate in
+production. Disable it again to pause external ticket writes without losing
+queued events.
+
 ## Provider credential names
 
 Jira: AST_JIRA_BASE_URL, AST_JIRA_EMAIL, AST_JIRA_API_TOKEN, AST_JIRA_PROJECT_KEY.
