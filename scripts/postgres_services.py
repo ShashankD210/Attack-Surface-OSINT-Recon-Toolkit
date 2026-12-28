@@ -26,10 +26,21 @@ def _audit(db, actor, action, object_type, object_id=None, details=None):
     )
 
 
-def list_work_items(user_id, organization_id, *, limit=200, status=None, dsn=None):
-    if status is not None and status not in STATUSES:
+def _validate_list_limit(limit, maximum):
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+        raise ValueError("limit must be a positive integer")
+    return min(limit, maximum)
+
+
+def _validate_status_filter(status):
+    if status is not None and (not isinstance(status, str) or status not in STATUSES):
         raise ValueError("invalid status")
-    limit = max(1, min(int(limit), 1000))
+    return status
+
+
+def list_work_items(user_id, organization_id, *, limit=200, status=None, dsn=None):
+    status = _validate_status_filter(status)
+    limit = _validate_list_limit(limit, 1000)
     with tenant_connection(user_id, organization_id, dsn) as (db, membership):
         query = "SELECT * FROM work_items"
         params = []
@@ -101,7 +112,11 @@ def update_work_item(user_id, organization_id, item_id, *, status=None,
 
 
 def list_scans(user_id, organization_id, *, limit=50, target=None, dsn=None):
-    limit = max(1, min(int(limit), 500))
+    limit = _validate_list_limit(limit, 500)
+    if target is not None:
+        if not isinstance(target, str) or not target.strip() or len(target) > 253:
+            raise ValueError("target must be a nonblank string of at most 253 characters")
+        target = target.strip().lower()
     with tenant_connection(user_id, organization_id, dsn) as (db, _):
         if target is None:
             rows = db.execute(
