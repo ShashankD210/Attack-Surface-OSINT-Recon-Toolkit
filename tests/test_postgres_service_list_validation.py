@@ -30,9 +30,9 @@ class PostgresServiceListValidationTests(unittest.TestCase):
     def test_invalid_work_item_filters_do_not_connect(self):
         for kwargs in ({"limit": "20"}, {"limit": True}, {"status": []}):
             with self.subTest(kwargs=kwargs):
-                with patch("scripts.postgres_services.tenant_connection") as connect:
+                with patch("scripts.postgres_services.authenticated_tenant_connection") as connect:
                     with self.assertRaises(ValueError):
-                        list_work_items(1, "org", **kwargs)
+                        list_work_items(1, "org", session_epoch=0, **kwargs)
                     connect.assert_not_called()
 
     def test_invalid_scan_filters_do_not_connect(self):
@@ -41,17 +41,17 @@ class PostgresServiceListValidationTests(unittest.TestCase):
             {"target": "x" * 254}, {"target": 123},
         ):
             with self.subTest(kwargs=kwargs):
-                with patch("scripts.postgres_services.tenant_connection") as connect:
+                with patch("scripts.postgres_services.authenticated_tenant_connection") as connect:
                     with self.assertRaises(ValueError):
-                        list_scans(1, "org", **kwargs)
+                        list_scans(1, "org", session_epoch=0, **kwargs)
                     connect.assert_not_called()
 
     def test_scan_target_is_normalized_before_query(self):
-        with patch("scripts.postgres_services.tenant_connection") as connect:
+        with patch("scripts.postgres_services.authenticated_tenant_connection") as connect:
             db = MagicMock()
             db.execute.return_value.fetchall.return_value = []
-            connect.return_value.__enter__.return_value = (db, {"role": "viewer"})
-            self.assertEqual(list_scans(1, "org", target="  EXAMPLE.COM  "), [])
+            connect.return_value.__enter__.return_value = (db, {"id": 1}, {"role": "viewer"})
+            self.assertEqual(list_scans(1, "org", session_epoch=0, target="  EXAMPLE.COM  "), [])
             args = db.execute.call_args[0][1]
             self.assertEqual(args[0], "example.com")
 
