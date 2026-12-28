@@ -78,6 +78,36 @@ def tenant_connection(user_id, organization_id, dsn=None):
             yield db, membership
 
 
+@contextmanager
+def authenticated_tenant_connection(user_id, session_epoch, organization_id, dsn=None):
+    """Bind a live web session and active tenant membership to one transaction.
+
+    The user row is locked FOR SHARE until the operation commits, preventing a
+    concurrent account disablement or session-epoch change from racing a
+    protected tenant read/write. The caller must pass the epoch captured when
+    the browser session was authenticated; no fallback to an unchecked session
+    is permitted.
+    """
+    try:
+        uid = int(user_id)
+        epoch = int(session_epoch)
+    except (TypeError, ValueError) as exc:
+        raise PermissionError("valid authenticated session required") from exc
+    with connect(dsn) as db:
+        with db.transaction():
+            db.execute("SELECT set_config('app.current_user_id',%s,true)", (str(uid),))
+            user = db.execute(
+                """SELECT id,username,role,active,session_epoch
+                   FROM users WHERE id=%s FOR SHARE""",
+                (uid,),
+            ).fetchone()
+            if (not user or not user["active"]
+                    or int(user["session_epoch"]) != epoch):
+                raise PermissionError("authenticated session is no longer valid")
+            membership = require_membership(db, uid, organization_id)
+            yield db, dict(user), membership
+
+
 def normalize_target(target):
     value = str(target or "").strip().lower().rstrip(".")
     if not value or len(value) > 253 or any(c.isspace() for c in value):
