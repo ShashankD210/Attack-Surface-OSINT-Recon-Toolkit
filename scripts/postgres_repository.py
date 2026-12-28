@@ -187,15 +187,22 @@ class PostgresRepository:
             if member is None:
                 raise LookupError("active organization member not found")
             fields, values = [], []
-            for column, value in (("email", email), ("role", role), ("active", active),
+            for column, value in (("email", email), ("active", active),
                                   ("password_hash", password_hash)):
                 if value is not None:
                     fields.append(column + "=%s")
                     values.append(value)
-            if not fields:
-                return self.get_user_by_id(target_user_id)
-            if any(column in {"role", "active", "password_hash"} for column in
-                   ("role", "active", "password_hash") if column + "=%s" in fields):
+            if not fields and role is None:
+                row = db.execute(
+                    """SELECT u.id,u.username,u.email,u.role,u.active,u.session_epoch
+                       FROM users u JOIN organization_memberships m ON m.user_id=u.id
+                       WHERE u.id=%s AND m.organization_id=%s AND m.active=TRUE""",
+                    (int(target_user_id), membership["organization_id"]),
+                ).fetchone()
+                if row is None:
+                    raise LookupError("active organization member not found")
+                return dict(row)
+            if any(column + "=%s" in fields for column in ("active", "password_hash")):
                 fields.append("session_epoch=session_epoch+1")
             values.append(int(target_user_id))
             row = db.execute(
