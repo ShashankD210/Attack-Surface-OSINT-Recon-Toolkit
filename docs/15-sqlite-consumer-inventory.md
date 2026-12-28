@@ -19,8 +19,8 @@ rollback until the acceptance gates below are met.
 | --- | --- | --- | --- |
 | `scripts/platform_services.py` | Opens the platform database for legacy users, work items, audit and integration state | Legacy Flask/local runtime | Do not point this module at a PostgreSQL DSN. Continue using PostgreSQL auth/services/repository modules in PostgreSQL mode. Retire only after local compatibility and data migration are proven. |
 | `scripts/platform_core.py` | `ScanHistory` opens the scan-history SQLite file | Legacy scan-history and local pipeline | PostgreSQL adapter reads scans through `postgres_services`; remaining CLI/pipeline callers need an explicit backend decision and parity tests before retirement. |
-| `scripts/retention.py` | Opens scan-history SQLite and deletes old scan rows when apply mode is enabled | Legacy retention CLI | Not yet migrated to tenant-aware PostgreSQL retention. Do not run this against production PostgreSQL data or a shared multi-tenant database. |
-| `scripts/ticket_integrations.py` | Resolves `AST_PLATFORM_DB` and invokes SQLite-backed integration persistence | Legacy standalone ticket CLI | PostgreSQL outbox/provider daemon is the multi-tenant replacement. Keep legacy CLI local-only until an explicit compatibility wrapper or removal plan is approved. |
+| `scripts/retention.py` | Opens scan-history SQLite and deletes old scan rows when apply mode is enabled | Legacy retention CLI | PostgreSQL deployments are now explicitly refused by this CLI; use `scripts/postgres_retention.py` for tenant-scoped scans and inventory snapshots. |
+| `scripts/ticket_integrations.py` | Resolves `AST_PLATFORM_DB` and invokes SQLite-backed integration persistence | Legacy standalone ticket CLI | PostgreSQL deployments are now explicitly refused by this CLI; use the tenant-bound PostgreSQL outbox/provider daemon. Retain only for offline SQLite workspaces. |
 | `scripts/sqlite_migration.py` | Reads SQLite source files and exports/imports verified snapshots | Migration utility | Intentionally retain. It is a one-way migration/import tool, not a production runtime consumer. |
 
 Other references to SQLite are expected in tests, local Compose configuration,
@@ -60,7 +60,8 @@ runtime behavior.
 - PostgreSQL web routes, tenant services, outbox worker and scheduler are
   implemented in separate PostgreSQL modules.
 - The tenant-scoped PDF inventory endpoint (`GET /reports/inventory.pdf`) is merged in PR #57 and covered by route-guard and adapter tests.
-- Full CLI/background SQLite retirement is **not complete**.
+- Tenant-aware PostgreSQL scan-history and inventory-snapshot retention is implemented by migration `0009_tenant_retention.sql` and `scripts/postgres_retention.py`, with dry-run default, bounded deletion, per-organization policy, legal hold and audit records. The old SQLite retention and standalone ticket CLIs now fail closed when `AST_WEB_BACKEND=postgres`.
+- Full CLI/background SQLite retirement is **not complete**; pipeline `ScanHistory` and legacy platform services remain SQLite consumers.
 - No live staging database was available for tenant-data reconciliation.
 - No SQLite data was deleted or modified as part of this audit.
 - No RPO/RTO, staging isolation, provider credential, or production cutover
