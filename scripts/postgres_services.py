@@ -89,7 +89,7 @@ def update_work_item(user_id, organization_id, item_id, *, session_epoch, status
     assigned_to = _validate_work_item_update(
         item_id, status, assigned_to, due_date, note
     )
-    with tenant_connection(user_id, organization_id, dsn) as (db, membership):
+    with authenticated_tenant_connection(user_id, session_epoch, organization_id, dsn) as (db, _, membership):
         if membership["role"] not in {"admin", "analyst"}:
             raise PermissionError("organization analyst or admin role required")
         row = db.execute(
@@ -137,7 +137,7 @@ def start_scan(user_id, organization_id, target, mode, output_dir=None, dsn=None
     if mode not in {"passive", "active"}:
         raise ValueError("mode must be passive or active")
     normalized = normalize_target(target)
-    with tenant_connection(user_id, organization_id, dsn) as (db, membership):
+    with authenticated_tenant_connection(user_id, session_epoch, organization_id, dsn) as (db, _, membership):
         if membership["role"] not in {"admin", "analyst"}:
             raise PermissionError("organization analyst or admin role required")
         authorize_target(db, organization_id, normalized)
@@ -158,7 +158,7 @@ def finish_scan(user_id, organization_id, scan_id, *, session_epoch, status, ass
         raise ValueError("invalid terminal scan status")
     if int(asset_count) < 0:
         raise ValueError("asset_count cannot be negative")
-    with tenant_connection(user_id, organization_id, dsn) as (db, membership):
+    with authenticated_tenant_connection(user_id, session_epoch, organization_id, dsn) as (db, _, membership):
         if membership["role"] not in {"admin", "analyst"}:
             raise PermissionError("organization analyst or admin role required")
         row = db.execute(
