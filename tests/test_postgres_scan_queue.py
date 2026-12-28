@@ -58,5 +58,52 @@ class PostgresScanQueueTests(unittest.TestCase):
         self.assertEqual(finish_scan_job(token,job["id"],job["lease_token"],error="scanner failed",dsn=APP_DSN),"dead")
 
 
+    def test_idempotency_key_cannot_be_reused_for_different_request(self):
+        token=self.principal["token"]
+        enqueue_scan_job(token,"queue-allowed.example",idempotency_key="same-key",mode="passive",dsn=APP_DSN)
+        with self.assertRaises(ValueError):
+            enqueue_scan_job(token,"queue-allowed.example",idempotency_key="same-key",mode="active",dsn=APP_DSN)
+
+    def test_cancel_invalidates_worker_lease(self):
+        token=self.principal["token"]
+        queued=enqueue_scan_job(token,"queue-allowed.example",idempotency_key="cancel-me",dsn=APP_DSN)
+        job=claim_scan_job(token,worker_id="cancel-test",dsn=APP_DSN)
+        self.assertEqual(job["id"],queued["job_id"])
+        cancel_scan_job(token,job["id"],dsn=APP_DSN)
+        with self.assertRaises(PermissionError):
+            heartbeat_scan_job(token,job["id"],job["lease_token"],dsn=APP_DSN)
+
+    def test_expired_lease_is_reclaimed_and_old_token_is_fenced(self):
+        token=self.principal["token"]
+        queued=enqueue_scan_job(token,"queue-allowed.example",idempotency_key="lease-expiry",dsn=APP_DSN)
+        first=claim_scan_job(token,worker_id="worker-one",dsn=APP_DSN)
+        self.assertEqual(first["id"],queued["job_id"])
+        with connect(MIGRATOR_DSN) as db:
+            db.execute("UPDATE scan_jobs SET lease_until=now()-interval '1 second' WHERE id=%s",(first["id"],))
+        second=claim_scan_job(token,worker_id="worker-two",dsn=APP_DSN)
+        self.assertEqual(second["id"],first["id"])
+        self.assertNotEqual(second["lease_token"],first["lease_token"])
+        with self.assertRaises(PermissionError):
+            finish_scan_job(token,first["id"],first["lease_token"],result={},dsn=APP_DSN)
+        self.assertEqual(finish_scan_job(token,second["id"],second["lease_token"],result={},dsn=APP_DSN),"completed")
+
+    def test_other_tenant_cannot_list_claim_or_finish_job(self):
+        token=self.principal["token"]
+        queued=enqueue_scan_job(token,"queue-allowed.example",idempotency_key="tenant-bound",dsn=APP_DSN)
+        suffix=uuid.uuid4().hex[:12]
+        with connect(MIGRATOR_DSN) as db:
+            owner=db.execute("INSERT INTO users(username,password_hash,role) VALUES(%s,'hash','admin') RETURNING id",("other-queue-owner-"+suffix,)).fetchone()["id"]
+            org=db.execute("INSERT INTO organizations(slug,display_name) VALUES(%s,'Other queue tenant') RETURNING id",("other-queue-org-"+suffix,)).fetchone()["id"]
+            add_member(db,org,owner,"admin")
+        other=create_service_principal("other-queue-"+suffix,str(org),MIGRATOR_DSN)
+        try:
+            self.assertEqual(list_scan_jobs(other["token"],dsn=APP_DSN),[])
+            self.assertIsNone(claim_scan_job(other["token"],worker_id="other-worker",dsn=APP_DSN))
+            with self.assertRaises(PermissionError):
+                finish_scan_job(other["token"],queued["job_id"],"00000000-0000-0000-0000-000000000001",result={},dsn=APP_DSN)
+        finally:
+            revoke_service_principal(other["id"],MIGRATOR_DSN)
+
+
 if __name__=="__main__":
     unittest.main()
