@@ -1,0 +1,25 @@
+[Unit]
+Description=Attack Surface Toolkit PostgreSQL integration outbox worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ast
+Group=ast
+WorkingDirectory=/opt/attack-surface-toolkit
+EnvironmentFile=/etc/ast/worker.env
+Environment=AST_CREDENTIALS_DIR=/run/credentials/ast-postgres-outbox.service
+ExecStart=/usr/bin/python3 -m scripts.postgres_outbox_daemon
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/ast
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
