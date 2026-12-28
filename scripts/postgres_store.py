@@ -89,9 +89,13 @@ def authenticated_tenant_connection(user_id, session_epoch, organization_id, dsn
     is permitted.
     """
     try:
+        if isinstance(user_id, bool) or isinstance(session_epoch, bool):
+            raise ValueError("boolean session claims are invalid")
         uid = int(user_id)
         epoch = int(session_epoch)
-    except (TypeError, ValueError) as exc:
+        if uid < 1 or epoch < 0:
+            raise ValueError("session claims are out of range")
+    except (TypeError, ValueError, OverflowError) as exc:
         raise PermissionError("valid authenticated session required") from exc
     with connect(dsn) as db:
         with db.transaction():
