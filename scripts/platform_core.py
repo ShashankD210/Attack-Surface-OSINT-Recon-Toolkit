@@ -174,7 +174,9 @@ def assess_asset(asset, thresholds=None):
     high_threshold = int(thresholds.get("high_threshold", 70))
     medium_threshold = int(thresholds.get("medium_threshold", 40))
     score, reasons = 10, ["discovered asset; review business relevance"]
-    confidence = SOURCE_CONFIDENCE.get(str(asset.get("source", "")).lower(), 0.50)
+    source_aliases = {"crtsh_subdomains":"crtsh","crt.sh":"crtsh","whois_dns_recon":"whois","ipinfo_asn_lookup":"asn","wayback_urls":"wayback","cloud_bucket_enum":"cloud_bucket_enum","subdomain_takeover_check":"subdomain_takeover","ssl_cert_inspector":"ssl_cert","security_headers_check":"security_headers","robots_sitemap_recon":"robots_sitemap"}
+    provenance = asset.get("sources") or [asset.get("source", "")]
+    confidence = max((SOURCE_CONFIDENCE.get(source_aliases.get(str(s).lower(), str(s).lower()), 0.50) for s in provenance), default=0.50)
     status = "needs_review"
 
     if kind == "takeover_candidate":

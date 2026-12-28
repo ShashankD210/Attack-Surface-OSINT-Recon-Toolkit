@@ -21,6 +21,7 @@ import socket
 import sys
 import requests
 from html_report import generate_html_report
+from platform_core import get_api_key, load_config
 
 IPINFO_URL = "https://ipinfo.io/{ip}/json"
 RDAP_URL = "https://rdap.org/ip/{ip}"
@@ -39,10 +40,10 @@ def resolve_to_ip(target: str) -> str:
         sys.exit(1)
 
 
-def lookup_ipinfo(ip: str, timeout: int = 15) -> dict:
+def lookup_ipinfo(ip: str, timeout: int = 15, token: str = "") -> dict:
     try:
         resp = requests.get(IPINFO_URL.format(ip=ip), timeout=timeout,
-                             headers={"User-Agent": "attack-surface-toolkit/1.0"})
+                             headers={"User-Agent": "attack-surface-toolkit/1.2", **({"Authorization": f"Bearer {token}"} if token else {})})
         resp.raise_for_status()
         return resp.json()
     except requests.RequestException as e:
@@ -76,10 +77,13 @@ def main():
     parser.add_argument("--pdf", help="Optional path to write PDF report")
     args = parser.parse_args()
 
+    config = load_config()
+    token = get_api_key(config, "ipinfo")
+    timeout = int(config.get("scan", {}).get("request_timeout_seconds", 15))
     ip = resolve_to_ip(args.target)
     print(f"[*] Target: {args.target} -> {ip}")
 
-    ipinfo = lookup_ipinfo(ip)
+    ipinfo = lookup_ipinfo(ip, timeout=timeout, token=token)
     rdap = lookup_rdap(ip)
 
     print("\n=== ipinfo.io ===")

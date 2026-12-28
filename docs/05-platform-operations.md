@@ -1,62 +1,30 @@
-# Platform operations
+# Platform operations and deployment
 
-## Configuration and secrets
+## Identity and access
 
-Copy `.env.example` to `.env` and place API credentials in environment variables.
-Never commit `.env` or credentials. `config/toolkit.toml` contains safe defaults
-and environment-variable *names*, not secret values. Override the config path with
-`AST_CONFIG=/path/to/config.toml`.
+Initialize the platform DB and create users with `scripts/web_platform.py create-user`. Roles are:
+- **admin:** full workspace access; manage accounts using the CLI.
+- **analyst:** view scans and update remediation work items.
+- **viewer:** read-only access.
 
-## Scan history and structured logs
+Passwords are hashed using Werkzeug's password hashing implementation. The web console requires `AST_WEB_SECRET_KEY` (at least 32 characters), uses HTTP-only/SameSite cookies, CSRF protection and security response headers. It binds to localhost by default. For remote use, put it behind HTTPS, set `AST_COOKIE_SECURE=1`, use a strong unique secret and restrict inbound access. Rotate secrets and disable departed users operationally.
 
-Each pipeline run is recorded in SQLite (default: `reports/scan-history.sqlite3`).
-JSON Lines logs are written to `reports/toolkit.jsonl` and stderr. Inspect history:
+## Historical inventory and change tracking
 
-```bash
-python3 scripts/platform_core.py history --limit 25
-python3 scripts/platform_core.py history --target example.com
-```
+Each completed inventory is stored as `reports/snapshots/<scan-id>.json`. The next scan for the same target compares its normalized asset set and writes `reports/reports/delta.json` with added, removed and risk-changed assets. Snapshots can contain sensitive metadata; define retention and backups.
 
-## Inventory quality and risk triage
+## Remediation workflow
 
-The merged inventory is normalized and deduplicated by asset type and canonical
-value. Each item receives a 0–100 heuristic prioritization score, confidence,
-assessment label, and plain-language reasons. Scores are triage hints, not CVSS,
-proof of exploitability, or confirmed vulnerabilities. Candidate findings require
-human verification; low-confidence signals are explicitly marked.
+Candidates scoring 40+ are synchronized into `reports/platform.sqlite3` without overwriting their workflow state. Analysts/admins can assign an owner, due date and state: `new`, `triaged`, `in_progress`, `accepted_risk`, `resolved`, or `dismissed`. Updates are appended to the audit log. These remain candidate findings until independently validated.
 
-## Dashboard and reports
+## Scheduled scans
 
-The pipeline emits a self-contained interactive HTML dashboard, normalized JSON
-and CSV inventory, and (when WeasyPrint is available) a PDF report. The dashboard
-supports text filtering, type filtering and risk sorting. The JSON/CSV exports
-are suitable for downstream analysis and technical review.
+The scheduler is opt-in. Add explicitly authorized domains to `scheduler.targets`, configure a cron expression and timezone, set `scheduler.enabled = true`, then run `python scripts/scheduler.py --enable`. It invokes passive pipeline mode only. Use a dedicated long-running process manager and monitor its logs in production.
 
-## Docker
+## Docker deployment
 
-```bash
-docker compose build
-docker compose run --rm scanner example.com --out /app/reports
-```
+The image runs as non-root UID 10001. Ensure the host `reports/` bind mount is writable by that UID. Compose exposes the web service only on 127.0.0.1 by default. Set `AST_WEB_SECRET_KEY` before starting the web service. Use a TLS reverse proxy for remote access; never expose the built-in development server directly.
 
-The default container command runs passive collection only. Do not add
-`--include-active` unless the target is in written scope.
+## Operations and data
 
-## Vulnerability management
-
-Create a DefectDojo-compatible Generic Findings Import payload without sending it:
-
-```bash
-python3 scripts/platform_core.py export-defectdojo reports/reports/inventory.json
-python3 scripts/integrations.py reports/defectdojo-findings.json
-```
-
-To upload, configure an HTTPS DefectDojo URL, enable the integration in TOML,
-set `DEFECTDOJO_API_KEY` and `DEFECTDOJO_ENGAGEMENT_ID`, then explicitly add
-`--send`. Upload is never automatic. Validate heuristic findings before import.
-
-## Data handling
-
-Scan history, logs and generated reports can contain sensitive organizational
-metadata. Restrict filesystem permissions, define retention periods, and avoid
-committing the `reports/` directory.
+SQLite files, logs, snapshots and exports may contain confidential asset metadata. Restrict filesystem permissions, encrypt backups, define retention periods and exclude generated reports from source control. Back up the platform database before upgrades. CI runs unit tests and Python syntax checks; container build and live deployment should also be validated in the target environment.

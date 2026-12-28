@@ -1,10 +1,10 @@
 # Attack Surface & OSINT Recon Toolkit
 
-A passive-first toolkit for authorized external attack-surface discovery, inventory normalization, risk triage and reporting.
+Passive-first tooling for authorized external attack-surface discovery, inventory normalization, risk triage and reporting.
 
-## Safety first
+## Safety and scope
 
-Only run active checks against assets you own or have explicit written authorization to test. The default pipeline is passive-only; active checks require `--include-active`. Heuristic risk scores are prioritization aids, not CVSS scores or confirmed vulnerabilities. Candidate findings require human validation. See `docs/00-legal-and-ethics.md` and `docs/04-safe-execution.md`.
+Only run active checks against assets you own or have explicit written authorization to test. The default pipeline is passive-only; active checks require `--include-active`. Scheduled scans are passive-only and disabled until explicitly configured. Heuristic scores are triage aids, not CVSS scores or confirmed vulnerabilities. See `docs/00-legal-and-ethics.md` and `docs/04-safe-execution.md`.
 
 ## Quick start
 
@@ -14,35 +14,68 @@ cp .env.example .env
 make run DOMAIN=example.com
 ```
 
-## Platform capabilities
+## Platform features
 
-- Central TOML configuration in `config/toolkit.toml`; secrets are read from environment variables.
-- Structured JSON Lines logs and SQLite scan execution history.
-- Canonical asset deduplication with source provenance.
-- Explainable heuristic risk scoring and confidence labels; candidate signals are never called confirmed vulnerabilities.
-- Interactive offline HTML dashboard with text, type and risk filters.
-- Executive Markdown and technical JSON/CSV exports, plus PDF output when supported.
-- Docker deployment via `docker compose`.
-- DefectDojo Generic Findings Import export; network upload is explicitly opt-in.
+- TOML configuration and environment-based API credentials.
+- Structured JSON Lines logs and SQLite scan history.
+- Canonical asset deduplication, source provenance and confidence-aware scoring.
+- Interactive offline dashboard and executive/technical report exports.
+- Snapshot retention and added/removed/changed asset comparison between scans.
+- Persistent remediation queue with owners, due dates, workflow states and audit trail.
+- Authenticated web console with admin/analyst/viewer roles, CSRF protection and secure session cookies.
+- Optional cron scheduler for explicitly configured, passive-only targets.
+- Docker Compose scanner, web console and opt-in scheduler services.
+- DefectDojo-compatible export; upload remains explicitly opt-in.
 
-Read `docs/05-platform-operations.md` for setup and integration details.
-
-## Commands
+## CLI
 
 ```bash
 make run DOMAIN=example.com
 make run-active DOMAIN=example.com # written authorization required
 make history
+make work-items
 make test
-python3 scripts/platform_core.py history --limit 25 --target example.com
-python3 scripts/platform_core.py export-defectdojo reports/reports/inventory.json
-python3 scripts/integrations.py reports/defectdojo-findings.json # dry-run
 ```
 
-Override config with `AST_CONFIG=/path/to/config.toml` or `--config`. TOML stores environment-variable names, never credential values. Keep `.env` and `reports/` private.
+## Web console
+
+Initialize the database, create an administrator and start the local console:
+
+```bash
+make setup
+python3 scripts/web_platform.py init-db
+python3 scripts/web_platform.py create-user --username admin --role admin
+export AST_WEB_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+make web
+```
+
+Open `http://127.0.0.1:8000`. Create analyst and viewer accounts with the same `create-user` command. Only admins and analysts can update remediation items; viewers are read-only. For remote deployment, terminate HTTPS at a trusted reverse proxy, set `AST_COOKIE_SECURE=1`, use a strong secret, and restrict network access. Do not expose the Flask development server to the internet.
+
+## Scheduled scans
+
+Edit `[scheduler]` in `config/toolkit.toml`, set `enabled = true`, add only authorized DNS names to `targets`, and set a cron expression/timezone. Then start with `make scheduler` or Docker Compose profile `scheduled`. The scheduler refuses to start without both configuration and explicit `--enable`; it never invokes active checks.
+
+## Docker Compose
+
+```bash
+mkdir -p reports
+sudo chown -R 10001:10001 reports
+make docker-build
+docker compose run --rm scanner scripts/run_pipeline.py example.com
+export AST_WEB_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+docker compose run --rm scanner scripts/web_platform.py init-db
+docker compose run --rm scanner scripts/web_platform.py create-user --username admin --role admin
+docker compose up -d web
+```
+
+The web console binds to localhost by default. Configure TLS/reverse proxy and secure cookies before remote use.
+
+## Vulnerability-management integration
+
+Create a local DefectDojo Generic Findings Import payload with `platform_core.py export-defectdojo`. Configure an HTTPS URL, enable the integration, set API token and engagement environment variables, and explicitly pass `--send` to upload. No network request is made during export or dry-run.
 
 ## Outputs
 
-`reports/data/` raw JSON; `reports/reports/` deduplicated inventory, interactive dashboard, executive summary, technical JSON/CSV and PDF; `reports/scan-history.sqlite3` scan history; `reports/toolkit.jsonl` structured logs.
+`reports/data/` raw collection outputs; `reports/reports/` inventory, dashboard and reports; `reports/snapshots/` timestamped scan inventories; `reports/scan-history.sqlite3` scan lifecycle; `reports/platform.sqlite3` users, remediation items and audit events; `reports/toolkit.jsonl` structured logs.
 
-Python 3.11+ is required. Run `make test` for local checks.
+Python 3.11+ is required. Run `make test` for unit, workflow and syntax checks.

@@ -11,7 +11,11 @@ COPY scripts/requirements.txt /app/scripts/requirements.txt
 RUN pip install --no-cache-dir -r scripts/requirements.txt
 
 COPY . /app
-RUN mkdir -p /app/reports /app/config
+RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin ast \
+    && mkdir -p /app/reports /app/config \
+    && chown -R ast:ast /app/reports
+USER ast
 
 VOLUME ["/app/reports"]
-ENTRYPOINT ["python", "scripts/run_pipeline.py"]
+ENTRYPOINT ["python"]
+CMD ["scripts/run_pipeline.py"]

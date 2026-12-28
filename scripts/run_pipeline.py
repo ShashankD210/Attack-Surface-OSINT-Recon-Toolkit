@@ -5,6 +5,8 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from platform_core import ScanHistory, configure_logging, enrich_inventory, load_config, logger
+from platform_services import sync_work_items
+from compare_scans import compare as compare_inventories
 PASSIVE_TOOLS=[
 ("crtsh_subdomains.py",["{domain}","--json","{out}/data/subdomains.json","--txt","{out}/data/subdomains.txt"]),
 ("whois_dns_recon.py",["{domain}","--json","{out}/data/whois_dns.json"]),
@@ -69,7 +71,24 @@ def main():
         run([str(py),str(ROOT/"scripts/merge_inventory.py"),str(out)+os.sep,"--out",str(prefix)],"merge_inventory",scan_id,args.domain)
         inventory=json.loads(inventory_path.read_text(encoding="utf-8")); inventory["target"]=args.domain
         inventory=enrich_inventory(inventory,config)
+        inventory["scan_id"]=scan_id
+        inventory["generated_at"]=__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
         inventory_path.write_text(json.dumps(inventory,indent=2,ensure_ascii=False),encoding="utf-8")
+        snapshot_dir=out/"snapshots"; snapshot_dir.mkdir(parents=True,exist_ok=True)
+        previous=None
+        for candidate in sorted(snapshot_dir.glob("*.json"),key=lambda x:x.stat().st_mtime,reverse=True):
+            try:
+                prior=json.loads(candidate.read_text(encoding="utf-8"))
+                if prior.get("target")==args.domain: previous=prior; break
+            except (OSError,ValueError): continue
+        snapshot_path=snapshot_dir/(scan_id+".json")
+        snapshot_path.write_text(json.dumps(inventory,indent=2,ensure_ascii=False),encoding="utf-8")
+        if previous:
+            delta=compare_inventories(previous,inventory)
+            (reports_dir/"delta.json").write_text(json.dumps(delta,indent=2,ensure_ascii=False),encoding="utf-8")
+        db_path=os.environ.get("AST_PLATFORM_DB",config.get("platform",{}).get("database","reports/platform.sqlite3"))
+        sync_result=sync_work_items(inventory,db_path)
+        logger.info("remediation_sync",extra={"scan_id":scan_id,"target":args.domain,"stage":"work_items","status":"completed","error":json.dumps(sync_result)})
         write_inventory_csv(inventory,Path(str(prefix)+".csv"))
         run([str(py),str(ROOT/"scripts/generate_dashboard.py"),str(inventory_path),"--out",str(reports_dir/"report.html")],"dashboard",scan_id,args.domain)
         run([str(py),str(ROOT/"scripts/export_reports.py"),str(inventory_path),"--out-dir",str(reports_dir)],"report_exports",scan_id,args.domain)

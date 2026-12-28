@@ -14,6 +14,7 @@ import argparse
 import os
 import sys
 from html_report import generate_html_report
+from platform_core import get_api_key, load_config
 
 try:
     import shodan
@@ -36,7 +37,8 @@ def main():
               file=sys.stderr)
         sys.exit(1)
 
-    api_key = os.environ.get("SHODAN_API_KEY")
+    config = load_config()
+    api_key = get_api_key(config, "shodan")
     if not api_key:
         print("[!] Set SHODAN_API_KEY environment variable first.",
               file=sys.stderr)

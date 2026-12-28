@@ -27,3 +27,12 @@ enabled = false
 base_url = ""
 api_key_env = "DEFECTDOJO_API_KEY"
 engagement_id_env = "DEFECTDOJO_ENGAGEMENT_ID"
+
+[platform]
+database = "reports/platform.sqlite3"
+
+[scheduler]
+enabled = false
+cron = "0 2 * * *"
+timezone = "UTC"
+targets = []

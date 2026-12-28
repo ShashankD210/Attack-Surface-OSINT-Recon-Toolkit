@@ -1,10 +1,10 @@
-.PHONY: help setup run run-active run-quick run-no-pdf clean test dist history export-defectdojo docker-build docker-run
+.PHONY: help setup run run-active run-quick run-no-pdf clean test dist history export-defectdojo docker-build docker-run web web-user scheduler work-items
 VENV := scripts/venv
 PY := $(VENV)/bin/python
 SHELL := /bin/bash
 OUTDIR ?= reports
 help:
-	@echo "make setup | run DOMAIN=example.com | run-active DOMAIN=example.com | history | test | docker-build"
+	@echo "make setup | run DOMAIN=example.com | run-active DOMAIN=example.com | history | work-items | web | scheduler | test"
 setup:
 	python3 -m venv $(VENV)
 	$(VENV)/bin/pip install --upgrade pip
@@ -21,12 +21,21 @@ run-no-pdf:
 	$(PY) scripts/run_pipeline.py "$(DOMAIN)" --out "$(OUTDIR)" --no-pdf $(EXTRA_ARGS)
 history:
 	$(PY) scripts/platform_core.py history --limit 50
+work-items:
+	$(PY) -c "from scripts.platform_services import list_work_items; [print(x) for x in list_work_items()]"
+web-user:
+	@test -n "$(USERNAME)" || (echo "Usage: make web-user USERNAME=admin ROLE=admin"; exit 1)
+	$(PY) scripts/web_platform.py create-user --username "$(USERNAME)" --role "$(or $(ROLE),viewer)"
+web:
+	$(PY) scripts/web_platform.py serve
+scheduler:
+	$(PY) scripts/scheduler.py --enable
 export-defectdojo:
 	$(PY) scripts/platform_core.py export-defectdojo "$(OUTDIR)/reports/inventory.json" --out "$(OUTDIR)/reports/defectdojo-findings.json"
 docker-build:
 	docker compose build
 docker-run:
-	docker compose run --rm scanner "$(DOMAIN)" --out /app/reports
+	docker compose run --rm scanner scripts/run_pipeline.py "$(DOMAIN)" --out /app/reports
 test:
 	python3 -m unittest discover -s tests -v
 	python3 -m compileall -q scripts tests

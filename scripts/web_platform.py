@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Authenticated local web console for scan history and remediation tracking."""
+import argparse,os
+from functools import wraps
+from datetime import datetime,timezone
+from pathlib import Path
+from flask import Flask,abort,flash,redirect,render_template_string,request,session,url_for
+from flask_wtf.csrf import CSRFProtect
+from werkzeug.security import check_password_hash,generate_password_hash
+try:
+ from .platform_services import audit,connect,create_user,init_db,list_work_items,update_work_item,STATUSES
+ from .platform_core import ScanHistory,load_config,load_dotenv
+except ImportError:
+ from platform_services import audit,connect,create_user,init_db,list_work_items,update_work_item,STATUSES
+ from platform_core import ScanHistory,load_config,load_dotenv
+ROOT=Path(__file__).resolve().parents[1]
+PAGE="""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ASM Operations</title><style>body{font:15px system-ui;background:#10141d;color:#e8edf5;margin:0}header,main{max-width:1200px;margin:auto;padding:22px}header{border-bottom:1px solid #30394b}a{color:#9cc3ff}.muted{color:#a5afc2}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}.card,section{background:#1a2230;border:1px solid #30394b;border-radius:9px;padding:15px;margin:12px 0}.num{font-size:26px;font-weight:700}table{border-collapse:collapse;width:100%;min-width:780px}th,td{text-align:left;padding:9px;border-bottom:1px solid #30394b}input,select,button{font:inherit;padding:8px;border-radius:5px;border:1px solid #526079;background:#101722;color:#edf2fa}button{cursor:pointer;background:#2d4770}.wrap{overflow:auto}.flash{background:#493b22;padding:9px;margin:8px 0;border-radius:6px}.right{float:right}</style></head><body>
+<header><strong>Attack Surface Operations</strong><span class="right">Signed in as {{ user.username }} · {{ user.role }} · <form style="display:inline" method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Sign out</button></form></span><p class="muted">Authorized asset inventory · scan history · remediation workflow</p></header><main>
+{% with messages=get_flashed_messages() %}{% for message in messages %}<div class="flash">{{ message }}</div>{% endfor %}{% endwith %}
+<div class="grid"><div class="card"><div class="num">{{ assets|length }}</div><div class="muted">Assets in latest inventory</div></div><div class="card"><div class="num">{{ scans|length }}</div><div class="muted">Recent scans</div></div><div class="card"><div class="num">{{ open_items }}</div><div class="muted">Open remediation items</div></div><div class="card"><div class="num">{{ high_items }}</div><div class="muted">High priority items</div></div></div>
+<section><h2>Recent scans</h2><div class="wrap"><table><tr><th>Target</th><th>Started</th><th>Status</th><th>Mode</th><th>Assets</th></tr>{% for s in scans %}<tr><td>{{ s.target }}</td><td>{{ s.started_at }}</td><td>{{ s.status }}</td><td>{{ s.mode }}</td><td>{{ s.asset_count }}</td></tr>{% else %}<tr><td colspan="5">No scan history yet.</td></tr>{% endfor %}</table></div></section>
+<section><h2>Remediation work queue</h2><p class="muted">Heuristic candidate findings require human validation. Changes are audited.</p><div class="wrap"><table><tr><th>Asset</th><th>Risk</th><th>Confidence</th><th>Status</th><th>Owner</th><th>Due</th><th>Update</th></tr>
+{% for item in items %}<tr><td>{{ item.asset_type }} · {{ item.asset_value }}</td><td>{{ item.risk_score }}</td><td>{{ item.confidence }}</td><td>{{ item.status }}</td><td>{{ item.assigned_to or '—' }}</td><td>{{ item.due_date or '—' }}</td><td>{% if user.role != 'viewer' %}<form method="post" action="{{ url_for('update_item',item_id=item.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><select name="status">{% for st in statuses %}<option value="{{ st }}" {% if st==item.status %}selected{% endif %}>{{ st }}</option>{% endfor %}</select><input name="assigned_to" placeholder="Owner" value="{{ item.assigned_to or '' }}"><input name="due_date" type="date" value="{{ item.due_date or '' }}"><button>Save</button></form>{% else %}Read only{% endif %}</td></tr>{% else %}<tr><td colspan="7">No tracked work items yet.</td></tr>{% endfor %}</table></div></section>
+<section><h2>Latest inventory</h2><div class="wrap"><table><tr><th>Type</th><th>Asset</th><th>Risk</th><th>Confidence</th><th>Assessment</th></tr>{% for asset in assets[:100] %}<tr><td>{{ asset.type }}</td><td>{{ asset.value }}</td><td>{{ asset.risk_score }}</td><td>{{ asset.confidence }}</td><td>{{ asset.assessment }}</td></tr>{% else %}<tr><td colspan="5">No inventory found.</td></tr>{% endfor %}</table></div></section>
+</main></body></html>"""
+LOGIN="""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ASM Sign in</title><style>body{font:16px system-ui;background:#10141d;color:#edf2fa;display:grid;place-items:center;min-height:100vh}.box{background:#1a2230;padding:28px;border-radius:10px;width:min(360px,90vw)}input,button{box-sizing:border-box;width:100%;padding:11px;margin:8px 0;border-radius:6px;border:1px solid #526079;background:#101722;color:white}button{background:#31538a;cursor:pointer}</style><div class="box"><h1>ASM Operations</h1><p>Sign in to your workspace.</p>{% with messages=get_flashed_messages() %}{% for m in messages %}<p>{{ m }}</p>{% endfor %}{% endwith %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="username" autocomplete="username" required placeholder="Username"><input name="password" type="password" autocomplete="current-password" required placeholder="Password"><button>Sign in</button></form></div></html>"""
+def create_app(config_path=None):
+ load_dotenv()
+ secret=os.environ.get("AST_WEB_SECRET_KEY")
+ if not secret or len(secret)<32:raise RuntimeError("Set AST_WEB_SECRET_KEY to a random value of at least 32 characters.")
+ cfg=load_config(config_path);app=Flask(__name__);app.secret_key=secret
+ app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Lax",SESSION_COOKIE_SECURE=os.environ.get("AST_COOKIE_SECURE","0")=="1",PERMANENT_SESSION_LIFETIME=28800,MAX_CONTENT_LENGTH=1024*1024)
+ CSRFProtect(app);db_path=os.environ.get("AST_PLATFORM_DB","reports/platform.sqlite3");init_db(db_path)
+ inventory_path=Path(os.environ.get("AST_INVENTORY_PATH","reports/reports/inventory.json"))
+ if not inventory_path.is_absolute():inventory_path=ROOT/inventory_path
+ history_path=cfg.get("output",{}).get("history_database","reports/scan-history.sqlite3")
+ def current_user():
+  uid=session.get("user_id")
+  if not uid:return None
+  with connect(db_path) as db:row=db.execute("SELECT id,username,role,active FROM users WHERE id=?",(uid,)).fetchone()
+  return dict(row) if row and row["active"] else None
+ def login_required(fn):
+  @wraps(fn)
+  def wrapped(*args,**kwargs):
+   user=current_user()
+   if not user:return redirect(url_for("login",next=request.path))
+   request.asm_user=user;return fn(*args,**kwargs)
+  return wrapped
+ def role_required(*roles):
+  def deco(fn):
+   @wraps(fn)
+   @login_required
+   def wrapped(*args,**kwargs):
+    if request.asm_user["role"] not in roles:abort(403)
+    return fn(*args,**kwargs)
+   return wrapped
+  return deco
+ @app.after_request
+ def secure_headers(response):
+  response.headers["X-Content-Type-Options"]="nosniff";response.headers["X-Frame-Options"]="DENY";response.headers["Referrer-Policy"]="same-origin"
+  response.headers["Content-Security-Policy"]="default-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'"
+  return response
+ @app.get("/healthz")
+ def health():return {"status":"ok"}
+ @app.route("/login",methods=["GET","POST"])
+ def login():
+  if request.method=="POST":
+   username=request.form.get("username","").strip()
+   with connect(db_path) as db:row=db.execute("SELECT * FROM users WHERE username=? AND active=1",(username,)).fetchone()
+   if row and check_password_hash(row["password_hash"],request.form.get("password","")):
+    session.clear();session["user_id"]=row["id"];session.permanent=True
+    with connect(db_path) as db:db.execute("UPDATE users SET last_login=? WHERE id=?",(datetime.now(timezone.utc).isoformat(),row["id"]))
+    audit(username,"login","user",username,path=db_path);return redirect(url_for("dashboard"))
+   audit(username or "unknown","login_failed","user",username or None,path=db_path);flash("Invalid username or password.")
+  return render_template_string(LOGIN)
+ @app.post("/logout")
+ @login_required
+ def logout():
+  audit(request.asm_user["username"],"logout","user",request.asm_user["id"],path=db_path);session.clear();return redirect(url_for("login"))
+ @app.get("/")
+ @login_required
+ def dashboard():
+  user=request.asm_user;scans=ScanHistory(history_path).list_scans(limit=20);items=list_work_items(db_path,limit=200)
+  try:
+   import json
+   inventory=json.loads(inventory_path.read_text(encoding="utf-8"));assets=inventory.get("assets",[])
+  except (OSError,ValueError):assets=[]
+  return render_template_string(PAGE,user=user,scans=scans,items=items,assets=assets,
+   open_items=sum(x["status"] not in ("resolved","dismissed") for x in items),
+   high_items=sum(x["risk_score"]>=70 and x["status"] not in ("resolved","dismissed") for x in items),statuses=sorted(STATUSES))
+ @app.post("/work-items/<int:item_id>")
+ @login_required
+ def update_item(item_id):
+  if request.asm_user["role"] not in ("admin","analyst"):abort(403)
+  try:update_work_item(item_id,status=request.form.get("status"),assigned_to=request.form.get("assigned_to"),
+   due_date=request.form.get("due_date"),actor=request.asm_user["username"],path=db_path)
+  except (ValueError,LookupError) as exc:abort(400,str(exc))
+  flash("Work item updated.");return redirect(url_for("dashboard"))
+ return app
+def main():
+ load_dotenv()
+ p=argparse.ArgumentParser(description="Manage ASM web users and serve the authenticated console")
+ sub=p.add_subparsers(dest="command",required=True);sub.add_parser("init-db")
+ u=sub.add_parser("create-user");u.add_argument("--username",required=True);u.add_argument("--role",choices=["admin","analyst","viewer"],default="viewer")
+ s=sub.add_parser("serve");s.add_argument("--config");a=p.parse_args();db=os.environ.get("AST_PLATFORM_DB","reports/platform.sqlite3")
+ if a.command=="init-db":init_db(db);print("Initialized platform database.")
+ elif a.command=="create-user":
+  import getpass
+  pw=getpass.getpass("New password (minimum 14 characters): ");confirm=getpass.getpass("Confirm password: ")
+  if pw!=confirm:p.error("passwords do not match")
+  create_user(a.username,pw,generate_password_hash,a.role,db);print("Created "+a.role+" user "+a.username)
+ else:
+  app=create_app(a.config);app.run(host=os.environ.get("AST_WEB_HOST","127.0.0.1"),port=int(os.environ.get("AST_WEB_PORT","8000")),debug=False)
+if __name__=="__main__":main()

@@ -2,7 +2,7 @@ services:
   scanner:
     build: .
     image: attack-surface-toolkit:latest
-    command: ["example.com", "--out", "/app/reports"]
+    command: ["scripts/run_pipeline.py", "${SCAN_TARGET:-example.com}", "--out", "/app/reports"]
     environment:
       SHODAN_API_KEY: ${SHODAN_API_KEY:-}
       IPINFO_TOKEN: ${IPINFO_TOKEN:-}
@@ -10,7 +10,35 @@ services:
       DEFECTDOJO_API_KEY: ${DEFECTDOJO_API_KEY:-}
       DEFECTDOJO_ENGAGEMENT_ID: ${DEFECTDOJO_ENGAGEMENT_ID:-}
       AST_CONFIG: /app/config/toolkit.toml
+      AST_PLATFORM_DB: /app/reports/platform.sqlite3
     volumes:
       - ./reports:/app/reports
       - ./config:/app/config:ro
-    # Active checks are intentionally not enabled in the default command.
+
+  web:
+    build: .
+    image: attack-surface-toolkit:latest
+    command: ["-m", "gunicorn", "--bind", "0.0.0.0:8000", "--workers", "2", "--access-logfile", "-", "scripts.web_platform:create_app()"]
+    environment:
+      AST_CONFIG: /app/config/toolkit.toml
+      AST_PLATFORM_DB: /app/reports/platform.sqlite3
+      AST_INVENTORY_PATH: /app/reports/reports/inventory.json
+      AST_WEB_SECRET_KEY: ${AST_WEB_SECRET_KEY:-}
+      AST_COOKIE_SECURE: ${AST_COOKIE_SECURE:-0}
+    ports:
+      - "127.0.0.1:${AST_WEB_PORT:-8000}:8000"
+    volumes:
+      - ./reports:/app/reports
+      - ./config:/app/config:ro
+
+  scheduler:
+    build: .
+    image: attack-surface-toolkit:latest
+    profiles: ["scheduled"]
+    command: ["scripts/scheduler.py", "--enable"]
+    environment:
+      AST_CONFIG: /app/config/toolkit.toml
+      AST_PLATFORM_DB: /app/reports/platform.sqlite3
+    volumes:
+      - ./reports:/app/reports
+      - ./config:/app/config:ro
