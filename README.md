@@ -17,12 +17,12 @@ make run DOMAIN=example.com
 ## Platform features
 
 - TOML configuration and environment-based API credentials.
-- Structured JSON Lines logs and SQLite scan history.
+- Structured JSON Lines logs, legacy SQLite history, and a tenant-scoped PostgreSQL runtime option.
 - Canonical asset deduplication, source provenance and confidence-aware scoring.
 - Interactive offline dashboard and executive/technical report exports.
 - Snapshot retention and added/removed/changed asset comparison between scans.
 - Persistent remediation queue with owners, due dates, workflow states and audit trail.
-- Authenticated web console with admin/analyst/viewer roles, CSRF protection and secure session cookies.
+- Authenticated web console with admin/analyst/viewer roles, CSRF protection, secure session cookies, MFA and password recovery; select the legacy SQLite or tenant-scoped PostgreSQL backend explicitly.
 - Optional cron scheduler for explicitly configured, passive-only targets.
 - Docker Compose scanner, web console and opt-in scheduler services.
 - DefectDojo-compatible export; upload remains explicitly opt-in.
@@ -55,7 +55,7 @@ For self-service password recovery, create accounts with a verified contact emai
 
 ## Scheduled scans
 
-Edit `[scheduler]` in `config/toolkit.toml`, set `enabled = true`, add only authorized DNS names to `targets`, and set a cron expression/timezone. Then start with `make scheduler` or Docker Compose profile `scheduled`. The scheduler refuses to start without both configuration and explicit `--enable`; it never invokes active checks. For PostgreSQL tenant-aware scheduling, use `make scheduler-tenant` instead, set `AST_DATABASE_URL`, `AST_SCHEDULER_USER_ID`, and `AST_SCHEDULER_ORGANIZATION_ID`, and configure `tenant_output_directory`. Each target must have an active grant in that organization; each successful run stores an immutable tenant inventory snapshot and a PostgreSQL scan record. The legacy scheduler remains SQLite-backed and is not a substitute for this tenant-aware runner.
+Edit `[scheduler]` in `config/toolkit.toml`, set `enabled = true`, add only authorized DNS names to `targets`, and set a cron expression/timezone. Then start with `make scheduler` or Docker Compose profile `scheduled`. The scheduler refuses to start without both configuration and explicit `--enable`; it never invokes active checks. For PostgreSQL tenant-aware scheduling, use `make scheduler-tenant` instead, set `AST_DATABASE_URL`, `AST_SCHEDULER_USER_ID`, and `AST_SCHEDULER_ORGANIZATION_ID`, and configure `tenant_output_directory`. Each target must have an active grant in that organization; each successful run stores an immutable tenant inventory snapshot and a PostgreSQL scan record. The legacy scheduler remains SQLite-backed and is not a substitute for this tenant-aware runner. For PostgreSQL deployments, use the separate systemd scheduler and service-principal configuration documented in `docs/14-postgres-operations-and-integrations.md`.
 
 ## Docker Compose
 
@@ -78,38 +78,88 @@ Create a local DefectDojo Generic Findings Import payload with `platform_core.py
 
 ## Jira and ServiceNow tickets
 
-Both integrations are disabled by default. Configure the provider URL/project and environment-based credentials in `config/toolkit.toml` and `.env`. Preview first with `python scripts/ticket_integrations.py jira` or `python scripts/ticket_integrations.py servicenow`; actual ticket creation requires the explicit `--apply` flag. Use `--item-id ID` to limit the operation. A local provider/work-item mapping prevents repeat creation after a successful response. Explicit HTTP 429 responses receive bounded `Retry-After`/exponential backoff; network timeouts and provider 5xx responses are marked `reconciliation_required` and are never automatically replayed because the provider may already have created the ticket. An operator must reconcile the provider record before retrying. A local attempt reservation also blocks concurrent duplicate submissions. Grant only the provider permissions needed to create the selected issue/incident type, and protect/rotate credentials.
+Both integrations are disabled by default. The legacy CLI supports preview-first operation and requires `--apply` for ticket creation. The PostgreSQL outbox worker additionally requires `AST_ENABLE_TICKET_WRITES=1` (or `true`, `yes`, `on`) before it authenticates or claims pending events. Configure provider credentials through protected secret files or the deployment secret manager; never commit credentials. Preview the legacy CLI with `python scripts/ticket_integrations.py jira` or `python scripts/ticket_integrations.py servicenow`; actual legacy CLI ticket creation requires the explicit `--apply` flag. Use `--item-id ID` to limit the operation. A local provider/work-item mapping prevents repeat creation after a successful response. Explicit HTTP 429 responses receive bounded `Retry-After`/exponential backoff; network timeouts and provider 5xx responses are marked `reconciliation_required` and are never automatically replayed because the provider may already have created the ticket. An operator must reconcile the provider record before retrying. A local attempt reservation also blocks concurrent duplicate submissions. Grant only the provider permissions needed to create the selected issue/incident type, and protect/rotate credentials.
 
 ## Outputs\n
 `reports/data/` raw collection outputs; `reports/reports/` inventory, dashboard and reports; `reports/snapshots/` timestamped scan inventories; `reports/scan-history.sqlite3` scan lifecycle; `reports/platform.sqlite3` users, remediation items and audit events; `reports/toolkit.jsonl` structured logs.
 
 Python 3.11+ is required. Run `make test` for unit, workflow and syntax checks.
 
-## PostgreSQL migration and tenant security preview
+## PostgreSQL runtime and tenant security
 
-The `migrations/postgres/` scripts and `scripts/postgres_store.py` provide an initial PostgreSQL schema, checksum-verified migration runner, organization membership checks, authorized-target checks, and row-level security policies. Run `AST_DATABASE_URL=postgresql://... python -m scripts.postgres_store migrate` with a migration role. The application role must be a separate non-owner role with no `BYPASSRLS`; grant only required table privileges. The CI PostgreSQL job tests RLS using a restricted role. **This is a staged backend foundation, not yet a replacement for the existing SQLite application services**: do not set production `AST_DATABASE_URL`, migrate production data, or claim multi-tenant operation until the remaining service, scan-history, web-session, scheduler, and ticket paths are ported and end-to-end tests pass. Keep the existing SQLite configuration for runtime use meanwhile.
+A PostgreSQL-backed Flask runtime is available and selected explicitly with
+`AST_WEB_BACKEND=postgres`. Set `AST_DATABASE_URL` to the PostgreSQL
+application-role DSN and provide `AST_WEB_SECRET_KEY` (at least 32 random
+characters). For remote access, terminate TLS at a trusted reverse proxy and
+set `AST_COOKIE_SECURE=1`. The PostgreSQL adapter uses authenticated session
+epochs and verified active organization memberships; protected tenant
+operations establish tenant context and service methods repeat the checks in
+their own transactions. Keep the application role separate from the migration
+role, without table ownership or `BYPASSRLS`.
 
-A guarded initial data transfer path is available for rehearsals. First make offline copies of both SQLite databases, then run `make sqlite-export`; the resulting JSON snapshot contains row counts and per-table SHA-256 checksums and is written with owner-only permissions. Treat it as a sensitive backup because it contains password hashes and encrypted MFA secrets; separately preserve the exact `AST_MFA_FERNET_KEY` securely, or enrolled users will need MFA re-enrollment after restore. Apply the PostgreSQL migrations to a **fresh, empty** destination, take a PostgreSQL backup, inspect the snapshot, then run `AST_DATABASE_URL=postgresql://... make sqlite-import` (or `make sqlite-import AST_DATABASE_URL=...`). Import refuses non-empty destination tables and verifies checksums before writing. Retain the original SQLite files unchanged; rollback is to keep using those originals or restore the PostgreSQL backup, not to reverse destructive writes. The CI PostgreSQL job exercises this import against a clean database.
+Run schema migrations as a separate deployment step using the approved
+migration role:
 
+```bash
+AST_DATABASE_MIGRATOR_URL="$AST_DATABASE_MIGRATOR_URL" python -m scripts.postgres_store migrate
+AST_WEB_BACKEND=postgres make web
+```
 
-### PostgreSQL runtime services (staged)
+Do not enable automatic schema migration from the web process in production.
+The PostgreSQL adapter currently includes tenant-scoped work-item and scan
+views/updates, workspace selection, MFA and recovery, throttling, password
+reset, tenant-admin membership operations, and protected inventory JSON/CSV
+and scan CSV exports. Inventory exports validate canonical content hashes and
+CSV exports neutralize spreadsheet-formula prefixes. The adapter does not
+currently provide a tenant-scoped PDF download endpoint; file-based PDF
+generation utilities are not automatically tenant-safe.
 
-The next adoption layer is available in `scripts/postgres_services.py`. It
-provides membership-checked, RLS-scoped work-item reads/updates and audit writes,
-plus scan creation guarded by an organization-specific authorized-target grant.
-The PostgreSQL integration tests exercise these functions with the restricted
-non-owner application role. This is an application service boundary, not yet a
-complete runtime cutover: Flask login/MFA, the scanner lifecycle, shared inventory,
-scheduler and ticket adapters still use SQLite. Do not configure PostgreSQL as
-the live application backend until the remaining rollout checklist in
-`docs/08-postgresql-tenant-isolation-roadmap.md` is complete.
+### PostgreSQL background services
 
+The PostgreSQL scheduler and outbox worker use separate tenant-bound,
+non-human service principals. Provision them with
+`scripts.postgres_service_identity`, mount their tokens as protected systemd
+credentials, and deploy the units under `deploy/systemd/`. Never reuse a
+human administrator credential for background services. External Jira and
+ServiceNow writes remain disabled until `AST_ENABLE_TICKET_WRITES` is
+explicitly enabled; queued events are retained while disabled.
 
-### PostgreSQL authentication repository (staged)
+### SQLite migration and legacy boundary
 
-PostgreSQL-native auth/session primitives are available in `scripts/postgres_auth.py`.
-They cover hashed one-time reset tokens, session-epoch invalidation, serialized login
-throttling, MFA secret storage, one-time recovery codes and verified organization
-membership discovery. They are integration-tested using the restricted PostgreSQL
-application role. Flask authentication still uses SQLite; do not mix these stores
-or switch the live web backend until the complete request/session adapter is ready.
+SQLite remains available for explicit legacy/local operation and as the source
+for the guarded migration workflow. It has **not** been removed from every CLI,
+reporting, retention, and background utility. Do not point PostgreSQL mode at
+SQLite files or assume every command automatically follows
+`AST_WEB_BACKEND`. Inventory each remaining SQLite consumer before retiring
+the legacy backend.
+
+For a migration rehearsal, make offline copies of both SQLite databases and
+run `make sqlite-export`. The snapshot contains row counts and per-table
+SHA-256 checksums and must be treated as sensitive because it contains password
+hashes and encrypted MFA secrets. Apply PostgreSQL migrations to a fresh,
+empty destination, take a PostgreSQL backup, inspect the snapshot, then run
+`AST_DATABASE_URL=postgresql://... make sqlite-import`. Import refuses
+non-empty destination tables and verifies checksums before writing. Retain the
+original SQLite files unchanged; rollback is to continue using those originals
+or restore the PostgreSQL backup, not to reverse destructive writes.
+
+### Backup and restore
+
+For encrypted backup artifacts, use
+`python -m scripts.postgres_encrypted_backup` with an age recipient and a
+secret-manager-mounted identity file (mode 0600). Keep the identity separate
+from the backup destination. The wrapper encrypts a custom-format PostgreSQL
+dump, writes a SHA-256 sidecar, verifies ciphertext and archive structure, and
+requires both `--allow-destructive-restore` and an exact
+`--confirm-target` database name for restore. The original
+`scripts.postgres_backup` utility produces an unencrypted archive; do not
+upload that archive to offsite storage unless an approved encryption layer is
+applied.
+
+CI covers unit tests, syntax, Compose configuration, production container
+build, restricted-role PostgreSQL tenant isolation, PostgreSQL runtime and
+provider mocks, SQLite snapshot import, and a disposable PostgreSQL backup /
+restore rehearsal. CI does not validate live SMTP/Jira/ServiceNow credentials,
+cloud IAM, offsite retention, key escrow, production data migration, staging
+cross-tenant denial, or measured RPO/RTO. Complete those gates in the target
+environment before production cutover.
