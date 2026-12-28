@@ -9,17 +9,17 @@ class PostgresWorkItemValidationTests(unittest.TestCase):
     def test_invalid_item_ids_are_rejected(self):
         for item_id in (0, -1, True, 1.5, "1", None):
             with self.subTest(item_id=item_id):
-                with patch("scripts.postgres_services.tenant_connection") as connect:
+                with patch("scripts.postgres_services.authenticated_tenant_connection") as connect:
                     with self.assertRaises(ValueError):
-                        update_work_item(1, "org", item_id, status="resolved")
+                        update_work_item(1, "org", item_id, session_epoch=0, status="resolved")
                     connect.assert_not_called()
 
     def test_invalid_assignment_values_are_rejected_before_connection(self):
         for assigned_to in (42, [], "x" * 81):
             with self.subTest(assigned_to=assigned_to):
-                with patch("scripts.postgres_services.tenant_connection") as connect:
+                with patch("scripts.postgres_services.authenticated_tenant_connection") as connect:
                     with self.assertRaises(ValueError):
-                        update_work_item(1, "org", 1, assigned_to=assigned_to)
+                        update_work_item(1, "org", 1, session_epoch=0, assigned_to=assigned_to)
                     connect.assert_not_called()
 
     def test_assignment_is_trimmed_and_blank_assignment_clears_owner(self):
@@ -32,17 +32,17 @@ class PostgresWorkItemValidationTests(unittest.TestCase):
             if due_date is None:
                 continue
             with self.subTest(due_date=due_date):
-                with patch("scripts.postgres_services.tenant_connection") as connect:
+                with patch("scripts.postgres_services.authenticated_tenant_connection") as connect:
                     with self.assertRaises(ValueError):
-                        update_work_item(1, "org", 1, due_date=due_date)
+                        update_work_item(1, "org", 1, session_epoch=0, due_date=due_date)
                     connect.assert_not_called()
 
     def test_invalid_notes_are_rejected_before_connection(self):
         for note in (42, [], "n" * 2001):
             with self.subTest(note_type=type(note).__name__):
-                with patch("scripts.postgres_services.tenant_connection") as connect:
+                with patch("scripts.postgres_services.authenticated_tenant_connection") as connect:
                     with self.assertRaises(ValueError):
-                        update_work_item(1, "org", 1, note=note)
+                        update_work_item(1, "org", 1, session_epoch=0, note=note)
                     connect.assert_not_called()
 
     def test_blank_assignment_is_written_as_clear(self):
@@ -51,12 +51,12 @@ class PostgresWorkItemValidationTests(unittest.TestCase):
             "due_date": None, "notes": "",
         }
         updated = dict(existing, assigned_to=None)
-        with patch("scripts.postgres_services.tenant_connection") as connect, \
+        with patch("scripts.postgres_services.authenticated_tenant_connection") as connect, \
              patch("scripts.postgres_services._audit"):
             db = MagicMock()
-            connect.return_value.__enter__.return_value = (db, {"role": "admin"})
+            connect.return_value.__enter__.return_value = (db, {"id": 1}, {"role": "admin"})
             db.execute.return_value.fetchone.side_effect = [existing, updated]
-            result = update_work_item(1, "org", 1, assigned_to="   ")
+            result = update_work_item(1, "org", 1, session_epoch=0, assigned_to="   ")
             self.assertIsNone(result["assigned_to"])
             update_params = db.execute.call_args_list[1][0][1]
             self.assertIsNone(update_params[1])
@@ -67,12 +67,12 @@ class PostgresWorkItemValidationTests(unittest.TestCase):
             "due_date": None, "notes": "",
         }
         updated = dict(existing)
-        with patch("scripts.postgres_services.tenant_connection") as connect, \
+        with patch("scripts.postgres_services.authenticated_tenant_connection") as connect, \
              patch("scripts.postgres_services._audit"):
             db = MagicMock()
-            connect.return_value.__enter__.return_value = (db, {"role": "admin"})
+            connect.return_value.__enter__.return_value = (db, {"id": 1}, {"role": "admin"})
             db.execute.return_value.fetchone.side_effect = [existing, updated]
-            update_work_item(1, "org", 1, status="in_progress")
+            update_work_item(1, "org", 1, session_epoch=0, status="in_progress")
             update_params = db.execute.call_args_list[1][0][1]
             self.assertEqual(update_params[1], "analyst@example.com")
 
