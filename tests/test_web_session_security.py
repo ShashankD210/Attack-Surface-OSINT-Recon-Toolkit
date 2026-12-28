@@ -64,7 +64,12 @@ class FlaskSessionSecurityTests(unittest.TestCase):
             self.assertNotIn("user_id", session)
 
     def test_csrf_is_enabled_by_default_for_logout(self):
-        self.assertEqual(self.login().status_code, 302)
+        with connect(self.db) as db:
+            user = db.execute("SELECT id,session_epoch FROM users WHERE username=?",
+                              ("session_viewer",)).fetchone()
+        with self.client.session_transaction() as session:
+            session["user_id"] = user["id"]
+            session["session_epoch"] = user["session_epoch"]
         response = self.client.post("/logout")
         self.assertEqual(response.status_code, 400)
 
