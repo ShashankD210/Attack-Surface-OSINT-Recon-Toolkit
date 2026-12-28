@@ -31,7 +31,7 @@ attack-surface-toolkit/
 │   └── 03-workflow-checklist.md - step-by-step engagement checklist
 └── scripts/
     ├── requirements.txt
-    ├── run_pipeline.py        - single-command full recon pipeline
+    ├── run_pipeline.py        - single-command passive-first recon pipeline
     ├── generate_dashboard.py  - renders inventory as a single HTML report
     ├── generate_single_pdf.py - renders inventory as a single PDF report
     ├── merge_inventory.py     - merges all per-tool JSON output into one inventory
@@ -135,7 +135,7 @@ ast single-pdf reports/ --out report.pdf
 
 ## Pipeline: single report output
 
-The pipeline runs all scans, merges the data, and produces **one HTML report**
+The pipeline runs the selected stages (passive by default; active only with `--include-active`), merges the data, and produces **one HTML report**
 and **one PDF report** containing every section:
 
 ```bash
@@ -232,7 +232,7 @@ make run-active DOMAIN=example.com
 This produces `reports/reports/report.html` and `reports/reports/report.pdf` plus the raw
 `reports/data/` JSON files and merged `reports/reports/inventory.json`.
 
-For a faster run that skips slow active checks:
+For a faster passive run that skips Wayback collection:
 
 ```bash
 make run-quick DOMAIN=example.com
