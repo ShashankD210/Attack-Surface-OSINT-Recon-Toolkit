@@ -3,7 +3,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from scripts.web_platform import _validate_web_backend
+from scripts.web_platform import _validate_web_backend, create_app
 
 
 class WebBackendGuardTests(unittest.TestCase):
@@ -11,10 +11,11 @@ class WebBackendGuardTests(unittest.TestCase):
         with patch.dict(os.environ, {"AST_WEB_BACKEND": "sqlite", "AST_PLATFORM_DB": "/tmp/platform.sqlite3"}):
             _validate_web_backend()
 
-    def test_postgres_backend_fails_closed_until_atomic_cutover(self):
-        with patch.dict(os.environ, {"AST_WEB_BACKEND": "postgres", "AST_PLATFORM_DB": "reports/platform.sqlite3"}):
-            with self.assertRaisesRegex(RuntimeError, "request/session lifecycle is still SQLite-backed"):
-                _validate_web_backend()
+    def test_postgres_backend_is_dispatched_to_complete_adapter(self):
+        with patch.dict(os.environ, {"AST_WEB_BACKEND": "postgres", "AST_DATABASE_URL": "postgresql://unused"}), \
+             patch("scripts.postgres_web_platform.create_app", return_value="postgres-app") as adapter:
+            self.assertEqual(create_app(), "postgres-app")
+        adapter.assert_called_once_with(None)
 
     def test_postgres_dsn_is_not_accepted_as_sqlite_database_path(self):
         with patch.dict(os.environ, {"AST_WEB_BACKEND": "sqlite", "AST_PLATFORM_DB": "postgresql://user:pass@localhost/db"}):
