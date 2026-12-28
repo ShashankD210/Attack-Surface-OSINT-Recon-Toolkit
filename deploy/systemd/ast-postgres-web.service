@@ -18,7 +18,7 @@ LoadCredential=AST_SMTP_USERNAME:/etc/ast/secrets/AST_SMTP_USERNAME
 LoadCredential=AST_SMTP_PASSWORD:/etc/ast/secrets/AST_SMTP_PASSWORD
 LoadCredential=AST_PUBLIC_BASE_URL:/etc/ast/secrets/AST_PUBLIC_BASE_URL
 Environment=AST_CREDENTIALS_DIR=/run/credentials/ast-postgres-web.service
-ExecStart=/usr/bin/python3 -m scripts.web_platform serve --config /etc/ast/config.toml
+ExecStart=/usr/bin/gunicorn --bind 127.0.0.1:8000 --workers 2 --access-logfile - "scripts.web_platform:create_app()"
 Restart=always
 RestartSec=5
 TimeoutStopSec=30
