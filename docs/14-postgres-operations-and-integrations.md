@@ -193,13 +193,17 @@ The PostgreSQL adapter's current report/download routes are:
 - `GET /reports/inventory.json`
 - `GET /reports/inventory.csv`
 - `GET /reports/scans.csv`
+- `GET /reports/inventory.pdf` (WeasyPrint-backed, in-memory PDF generation from the same integrity-checked tenant snapshot)
 
-All three are protected by the adapter's tenant-required decorator, use the
+All four are protected by the adapter's tenant-required decorator, use the
 authenticated user's organization and session epoch, and set
 `Cache-Control: no-store`. Inventory exports validate the stored canonical
 content hash and asset count. CSV exports neutralize spreadsheet formula
-prefixes. The adapter currently has no PDF download route. PDF/report
-generation utilities such as `scripts/generate_single_pdf.py`,
+prefixes. The PDF endpoint uses the authenticated tenant's latest integrity-checked
+snapshot, escapes all report values, generates the PDF in memory, and returns
+`Cache-Control: no-store`; it does not read shared filesystem report paths.
+If WeasyPrint is unavailable, the endpoint returns HTTP 503 rather than falling
+back to an unscoped file. Other PDF/report generation utilities such as `scripts/generate_single_pdf.py`,
 `scripts/export_reports.py`, and `scripts/html_report.py` remain file-based
 CLI/reporting utilities; they are not exposed as tenant-scoped PostgreSQL
 download endpoints. Do not expose their generated files from a shared web
