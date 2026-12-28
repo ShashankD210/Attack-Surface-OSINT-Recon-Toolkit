@@ -11,39 +11,60 @@ from uuid import UUID
 from .postgres_store import tenant_connection
 
 
-def enqueue(user_id, organization_id, provider, aggregate_id, dedupe_key,
-            payload, *, aggregate_type="work_item", dsn=None):
+def _validate_enqueue(provider, dedupe_key, payload, aggregate_type):
     if provider not in {"jira", "servicenow"}:
         raise ValueError("unsupported integration provider")
     if not isinstance(dedupe_key, str) or not dedupe_key.strip() or len(dedupe_key) > 200:
         raise ValueError("dedupe_key must contain 1 to 200 characters")
+    if not isinstance(aggregate_type, str) or not aggregate_type.strip() or len(aggregate_type) > 80:
+        raise ValueError("aggregate_type must contain 1 to 80 characters")
     if not isinstance(payload, dict):
         raise ValueError("payload must be a JSON object")
     try:
         encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     except (TypeError, ValueError) as exc:
         raise ValueError("payload must contain finite JSON-compatible values") from exc
+    return encoded, dedupe_key.strip(), aggregate_type.strip()
+
+
+def enqueue_in_transaction(db, organization_id, provider, aggregate_id, dedupe_key,
+                           payload, *, aggregate_type="work_item"):
+    """Insert using a caller's already-authorized tenant transaction.
+
+    This is the preferred API when the domain write and outbox event must commit
+    atomically. The caller must have established and verified app.current_org_id.
+    """
+    encoded, key, kind = _validate_enqueue(provider, dedupe_key, payload, aggregate_type)
+    org = str(UUID(str(organization_id)))
+    row = db.execute(
+        """INSERT INTO integration_outbox
+           (organization_id,provider,aggregate_type,aggregate_id,dedupe_key,payload)
+           VALUES(%s,%s,%s,%s,%s,%s::jsonb)
+           ON CONFLICT(organization_id,provider,dedupe_key) DO NOTHING
+           RETURNING id,status,attempts,created_at""",
+        (org, provider, kind, str(aggregate_id), key, encoded),
+    ).fetchone()
+    if row:
+        return dict(row)
+    existing = db.execute(
+        """SELECT id,status,attempts,created_at FROM integration_outbox
+           WHERE organization_id=%s AND provider=%s AND dedupe_key=%s""",
+        (org, provider, key),
+    ).fetchone()
+    if existing is None:
+        raise RuntimeError("outbox idempotency record disappeared during enqueue")
+    return dict(existing)
+
+
+def enqueue(user_id, organization_id, provider, aggregate_id, dedupe_key,
+            payload, *, aggregate_type="work_item", dsn=None):
     with tenant_connection(user_id, organization_id, dsn) as (db, membership):
         if membership["role"] not in {"admin", "analyst"}:
             raise PermissionError("organization analyst or admin role required")
-        row = db.execute(
-            """INSERT INTO integration_outbox
-               (organization_id,provider,aggregate_type,aggregate_id,dedupe_key,payload)
-               VALUES(%s,%s,%s,%s,%s,%s::jsonb)
-               ON CONFLICT(organization_id,provider,dedupe_key) DO NOTHING
-               RETURNING id,status,attempts,created_at""",
-            (str(UUID(str(organization_id))), provider, str(aggregate_type),
-             str(aggregate_id), dedupe_key.strip(), encoded),
-        ).fetchone()
-        if row:
-            return dict(row)
-        existing = db.execute(
-            """SELECT id,status,attempts,created_at FROM integration_outbox
-               WHERE organization_id=%s AND provider=%s AND dedupe_key=%s""",
-            (str(UUID(str(organization_id))), provider, dedupe_key.strip()),
-        ).fetchone()
-        return dict(existing)
-
+        return enqueue_in_transaction(
+            db, organization_id, provider, aggregate_id, dedupe_key,
+            payload, aggregate_type=aggregate_type,
+        )
 
 def claim(user_id, organization_id, *, limit=10, lease_seconds=60, dsn=None):
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
@@ -83,7 +104,7 @@ def mark_delivered(user_id, organization_id, outbox_id, lease_token,
             """UPDATE integration_outbox
                SET status='delivered',external_id=%s,external_url=%s,
                    delivered_at=now(),updated_at=now(),lease_token=NULL,leased_until=NULL
-               WHERE id=%s AND status='processing' AND lease_token=%s
+               WHERE id=%s AND status='processing' AND lease_token=%s AND leased_until>now()
                RETURNING id""",
             (external_id, external_url, int(outbox_id), str(UUID(str(lease_token)))),
         ).fetchone()
@@ -95,6 +116,8 @@ def reschedule(user_id, organization_id, outbox_id, lease_token, error,
                *, delay_seconds=60, max_attempts=8, dsn=None):
     if isinstance(delay_seconds, bool) or not isinstance(delay_seconds, int) or not 1 <= delay_seconds <= 86400:
         raise ValueError("delay_seconds must be between 1 and 86400")
+    if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
+        raise ValueError("max_attempts must be a positive integer")
     with tenant_connection(user_id, organization_id, dsn) as (db, membership):
         if membership["role"] not in {"admin", "analyst"}:
             raise PermissionError("organization analyst or admin role required")
