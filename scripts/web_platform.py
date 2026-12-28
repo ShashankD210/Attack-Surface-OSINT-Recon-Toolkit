@@ -13,7 +13,7 @@ try:
  from .platform_core import ScanHistory,load_config,load_dotenv
 except ImportError:
  from platform_services import audit,connect,create_user,init_db,list_work_items,update_work_item,STATUSES
- from auth_security import init_auth_schema,login_is_locked,record_login_failure,clear_login_failures,issue_password_reset,consume_password_reset,enroll_totp,verify_totp
+ from auth_security import init_auth_schema,login_is_locked,record_login_failure,clear_login_failures,issue_password_reset,consume_password_reset,enroll_totp,verify_totp,verify_recovery_code
  from platform_core import ScanHistory,load_config,load_dotenv
 ROOT=Path(__file__).resolve().parents[1]
 PAGE="""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ASM Operations</title><style>body{font:15px system-ui;background:#10141d;color:#e8edf5;margin:0}header,main{max-width:1200px;margin:auto;padding:22px}header{border-bottom:1px solid #30394b}a{color:#9cc3ff}.muted{color:#a5afc2}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}.card,section{background:#1a2230;border:1px solid #30394b;border-radius:9px;padding:15px;margin:12px 0}.num{font-size:26px;font-weight:700}table{border-collapse:collapse;width:100%;min-width:780px}th,td{text-align:left;padding:9px;border-bottom:1px solid #30394b}input,select,button{font:inherit;padding:8px;border-radius:5px;border:1px solid #526079;background:#101722;color:#edf2fa}button{cursor:pointer;background:#2d4770}.wrap{overflow:auto}.flash{background:#493b22;padding:9px;margin:8px 0;border-radius:6px}.right{float:right}</style></head><body>
@@ -96,8 +96,11 @@ def create_app(config_path=None):
  def login():
   if request.method=="POST":
    username=request.form.get("username","").strip()
-   identity=hashlib.sha256((username.casefold()+"|"+(request.remote_addr or "unknown")).encode()).hexdigest()
-   if login_is_locked(identity,db_path):
+   source=request.remote_addr or "unknown"
+   identities=[hashlib.sha256(("account:"+username.casefold()).encode()).hexdigest(),
+               hashlib.sha256(("source:"+source).encode()).hexdigest(),
+               hashlib.sha256(("pair:"+username.casefold()+"|"+source).encode()).hexdigest()]
+   if any(login_is_locked(identity,db_path) for identity in identities):
     flash("Sign-in temporarily unavailable. Try again later.")
     return render_template_string(LOGIN),429
    with connect(db_path) as db:row=db.execute("SELECT * FROM users WHERE username=? AND active=1",(username,)).fetchone()
@@ -107,11 +110,11 @@ def create_app(config_path=None):
     except RuntimeError:
      app.logger.exception("MFA configuration error");valid=False
    if valid:
-    clear_login_failures(identity,db_path)
+    for identity in identities:clear_login_failures(identity,db_path)
     session.clear();session["user_id"]=row["id"];session.permanent=True
     with connect(db_path) as db:db.execute("UPDATE users SET last_login=? WHERE id=?",(datetime.now(timezone.utc).isoformat(),row["id"]))
     audit(username,"login","user",username,path=db_path);return redirect(url_for("dashboard"))
-   record_login_failure(identity,db_path)
+   for identity in identities:record_login_failure(identity,db_path)
    audit(username or "unknown","login_failed","user",username or None,path=db_path);flash("Invalid username, password or authenticator code.")
   return render_template_string(LOGIN)
  @app.post("/logout")
