@@ -2,7 +2,8 @@
 import os
 import unittest
 import uuid
-from unittest import skipUnless
+from unittest import skipUnless, TestCase
+from unittest.mock import patch
 
 from scripts.postgres_store import (
     add_member, authenticated_tenant_connection, connect, migrate,
@@ -10,6 +11,25 @@ from scripts.postgres_store import (
 
 APP_DSN = os.environ.get("AST_TEST_DATABASE_URL", "")
 MIGRATOR_DSN = os.environ.get("AST_DATABASE_URL", "")
+
+
+
+class AuthenticatedTenantInputValidationTests(TestCase):
+    def test_malformed_or_out_of_range_claims_fail_before_database_access(self):
+        invalid = [
+            (True, 0), (0, 0), (-1, 0), ("not-an-id", 0),
+            (1, True), (1, -1), (1, "not-an-epoch"),
+        ]
+        for user_id, epoch in invalid:
+            with self.subTest(user_id=user_id, epoch=epoch):
+                with patch("scripts.postgres_store.connect") as connect_db:
+                    with self.assertRaises(PermissionError):
+                        with authenticated_tenant_connection(
+                            user_id, epoch, "00000000-0000-0000-0000-000000000001",
+                            "postgresql://unused",
+                        ):
+                            self.fail("invalid claims must not enter the transaction")
+                    connect_db.assert_not_called()
 
 
 @skipUnless(APP_DSN.startswith(("postgresql://", "postgres://")) and

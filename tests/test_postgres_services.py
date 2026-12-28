@@ -116,6 +116,36 @@ class PostgresRuntimeServiceTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             finish_scan(self.user, self.org_b, scan_id, status="failed", dsn=APP_DSN)
 
+    def test_viewer_can_read_but_cannot_mutate_or_start_scans(self):
+        with connect(MIGRATOR_DSN) as db:
+            db.execute(
+                """UPDATE organization_memberships SET role='viewer'
+                   WHERE organization_id=%s AND user_id=%s""",
+                (self.org_a, self.user),
+            )
+        rows = list_work_items(self.user, self.org_a, dsn=APP_DSN)
+        self.assertTrue(any(row["id"] == self.item_a for row in rows))
+        with self.assertRaises(PermissionError):
+            update_work_item(
+                self.user, self.org_a, self.item_a, status="resolved", dsn=APP_DSN,
+            )
+        with self.assertRaises(PermissionError):
+            start_scan(
+                self.user, self.org_a, "allowed.example", "passive", dsn=APP_DSN,
+            )
+
+    def test_admin_can_mutate_tenant_work_items(self):
+        with connect(MIGRATOR_DSN) as db:
+            db.execute(
+                """UPDATE organization_memberships SET role='admin'
+                   WHERE organization_id=%s AND user_id=%s""",
+                (self.org_a, self.user),
+            )
+        changed = update_work_item(
+            self.user, self.org_a, self.item_a, status="in_progress", dsn=APP_DSN,
+        )
+        self.assertEqual(changed["status"], "in_progress")
+
     def test_scan_requires_tenant_target_grant(self):
         with self.assertRaises(PermissionError):
             start_scan(self.user, self.org_a, "not-approved.example",
