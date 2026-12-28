@@ -13,10 +13,10 @@ from .postgres_store import tenant_connection
 
 
 _SECRET_PATTERNS = (
-    (re.compile(r"(?i)\\b(authorization\\s*[:=]\\s*)(?:bearer|basic)\\s+[^\\s,;]+"), r"\\1[REDACTED]"),
-    (re.compile(r"(?i)\\b(bearer\\s+)[A-Za-z0-9._~+/=-]+"), r"\\1[REDACTED]"),
-    (re.compile(r"(?i)(://[^:/\\s@]+:)[^@/\\s]+(@)"), r"\\1[REDACTED]\\2"),
-    (re.compile(r"(?i)\\b(password|passwd|token|secret|api[_-]?key|client[_-]?secret)(\\s*[:=]\\s*)[^\\s,;]+"), r"\\1\\2[REDACTED]"),
+    (re.compile(r"(?i)\b(authorization\s*[:=]\s*)(?:bearer|basic)\s+[^\s,;]+"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]+"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)(://[^:/\s@]+:)[^@/\s]+(@)"), r"\1[REDACTED]\2"),
+    (re.compile(r"(?i)\b(password|passwd|token|secret|api[_-]?key|client[_-]?secret)(\s*[:=]\s*)[^\s,;]+"), r"\1\2[REDACTED]"),
 )
 
 
@@ -24,7 +24,7 @@ def _redact_error(error):
     """Return a bounded, single-line provider error without common credentials."""
     value = str(error or "provider operation failed")
     value = "".join(ch if ch.isprintable() else " " for ch in value)
-    value = re.sub(r"\\s+", " ", value).strip()
+    value = re.sub(r"\s+", " ", value).strip()
     for pattern, replacement in _SECRET_PATTERNS:
         value = pattern.sub(replacement, value)
     return value[:500]
