@@ -181,7 +181,7 @@ class PostgresRepository:
                 raise PermissionError("organization admin role required")
             member = db.execute(
                 """SELECT role FROM organization_memberships
-                   WHERE organization_id=%s AND user_id=%s AND active=TRUE FOR UPDATE""",
+                   WHERE organization_id=%s AND user_id=%s FOR UPDATE""",
                 (membership["organization_id"], int(target_user_id)),
             ).fetchone()
             if member is None:
