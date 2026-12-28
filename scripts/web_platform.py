@@ -9,7 +9,7 @@ from flask_wtf.csrf import CSRFProtect
 from werkzeug.security import check_password_hash,generate_password_hash
 try:
  from .platform_services import audit,connect,create_user,init_db,list_work_items,update_work_item,STATUSES
- from .auth_security import init_auth_schema,login_is_locked,record_login_failure,clear_login_failures,issue_password_reset,consume_password_reset,enroll_totp,verify_totp
+ from .auth_security import init_auth_schema,login_is_locked,record_login_failure,clear_login_failures,issue_password_reset,consume_password_reset,enroll_totp,verify_totp,verify_recovery_code
  from .platform_core import ScanHistory,load_config,load_dotenv
 except ImportError:
  from platform_services import audit,connect,create_user,init_db,list_work_items,update_work_item,STATUSES
@@ -103,7 +103,7 @@ def create_app(config_path=None):
    with connect(db_path) as db:row=db.execute("SELECT * FROM users WHERE username=? AND active=1",(username,)).fetchone()
    valid=bool(row and check_password_hash(row["password_hash"],request.form.get("password","")))
    if valid:
-    try:valid=verify_totp(row["id"],request.form.get("otp",""),db_path)
+    try:valid=verify_totp(row["id"],request.form.get("otp",""),db_path) or verify_recovery_code(row["id"],request.form.get("otp",""),db_path)
     except RuntimeError:
      app.logger.exception("MFA configuration error");valid=False
    if valid:
@@ -158,7 +158,7 @@ def main():
   from cryptography.fernet import Fernet
   print(Fernet.generate_key().decode())
  elif a.command=="mfa-enroll":
-  try:print("Add this provisioning URI to an authenticator app:\n"+enroll_totp(a.username,db))
+  try:\n   uri,codes=enroll_totp(a.username,db)\n   print("Add this provisioning URI to an authenticator app:\n"+uri)\n   print("Store these one-time recovery codes securely; they are shown only once:\n"+"\n".join(codes))
   except (RuntimeError,LookupError) as exc:p.error(str(exc))
  elif a.command=="password-reset-token":
   with connect(db) as conn:row=conn.execute("SELECT id FROM users WHERE username=? AND active=1",(a.username,)).fetchone()
