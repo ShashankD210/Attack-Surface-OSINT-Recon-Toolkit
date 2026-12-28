@@ -118,6 +118,8 @@ def import_snapshot(snapshot_path, dsn=None, apply=False):
                     column_sql = ",".join(f'"{column}"' for column in columns)
                     db.execute(f'INSERT INTO "{source_table}" ({column_sql}) VALUES ({placeholders})',
                                tuple(row[column] for column in columns))
+            db.execute("""INSERT INTO organization_memberships(organization_id,user_id,role)
+                SELECT %s,id,role FROM users ON CONFLICT(organization_id,user_id) DO NOTHING""", (org_id,))
             for table in targets:
                 imported = db.execute(f'SELECT COUNT(*) AS n FROM "{table}"').fetchone()["n"]
                 if imported != counts.get(table, 0):
