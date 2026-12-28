@@ -89,8 +89,12 @@ def authenticated_tenant_connection(user_id, session_epoch, organization_id, dsn
     is permitted.
     """
     try:
-        if isinstance(user_id, bool) or isinstance(session_epoch, bool):
-            raise ValueError("boolean session claims are invalid")
+        if (isinstance(user_id, bool) or isinstance(session_epoch, bool)
+                or not isinstance(user_id, (int, str))
+                or not isinstance(session_epoch, (int, str))
+                or (isinstance(user_id, str) and not user_id.isdecimal())
+                or (isinstance(session_epoch, str) and not session_epoch.isdecimal())):
+            raise ValueError("session claims must be integer IDs and epochs")
         uid = int(user_id)
         epoch = int(session_epoch)
         if uid < 1 or epoch < 0:
