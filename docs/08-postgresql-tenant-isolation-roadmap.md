@@ -17,6 +17,8 @@ runs under transaction-local RLS context. It provides tenant-scoped work-item
 reads and updates, transactional audit events, tenant-authorized scan creation,
 and tenant-scoped scan history. Work-item writes are restricted to organization
 admins and analysts; scan creation requires an active, unexpired target grant.
+Scan completion is now a one-way transition from `running` to a terminal state;
+repeated completion attempts and cross-tenant updates are rejected.
 
 CI executes these service tests using the restricted, non-owner `ast_app` role.
 The service layer is intentionally not auto-selected by the Flask app yet: the
