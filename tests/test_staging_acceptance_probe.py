@@ -42,7 +42,7 @@ class StagingProbeTests(unittest.TestCase):
         original = probe.probe
         try:
             probe.probe = fake_probe
-            report = probe.run("https://staging.example.test", 4, 2, 1.0)
+            report = probe.run("https://staging.example.test", 5, 2, 1.0)
         finally:
             probe.probe = original
         self.assertTrue(report["pass"])
