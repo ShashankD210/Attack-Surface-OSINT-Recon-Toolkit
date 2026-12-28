@@ -108,7 +108,7 @@ def consume_password_reset(token, new_password, hash_password, path=None):
         row = db.execute("SELECT user_id,expires_at,used_at FROM password_reset_tokens WHERE token_hash=?", (digest,)).fetchone()
         if not row or row["used_at"] or datetime.fromisoformat(row["expires_at"]) <= _utc():
             raise ValueError("invalid or expired reset token")
-        db.execute("UPDATE users SET password_hash=? WHERE id=?", (hash_password(new_password), row["user_id"]))
+        db.execute("UPDATE users SET password_hash=?,session_epoch=session_epoch+1 WHERE id=?", (hash_password(new_password), row["user_id"]))
         db.execute("UPDATE password_reset_tokens SET used_at=? WHERE token_hash=?", (now(), digest))
         db.execute("DELETE FROM login_attempts")
 
