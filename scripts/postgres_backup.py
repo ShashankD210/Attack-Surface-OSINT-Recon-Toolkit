@@ -45,6 +45,9 @@ def backup(dsn: str, output: str | Path) -> Path:
         target.parent.mkdir(mode=0o700, parents=True)
     if target.parent.stat().st_mode & 0o077:
         raise PermissionError("backup directory must not be accessible by group or others")
+    sidecar = target.with_name(target.name + ".sha256")
+    if target.exists() or sidecar.exists():
+        raise FileExistsError("refusing to overwrite an existing backup or checksum")
     partial = target.with_name(target.name + ".partial")
     try:
         subprocess.run(
@@ -55,7 +58,6 @@ def backup(dsn: str, output: str | Path) -> Path:
         partial.chmod(stat.S_IRUSR | stat.S_IWUSR)
         digest = _digest(partial)
         partial.replace(target)
-        sidecar = target.with_name(target.name + ".sha256")
         side_tmp = sidecar.with_name(sidecar.name + ".partial")
         side_tmp.write_text(digest + "  " + target.name + "\n", encoding="ascii")
         side_tmp.chmod(stat.S_IRUSR | stat.S_IWUSR)
@@ -93,7 +95,7 @@ def restore(dsn: str, backup_path: str | Path, *, confirm_target: str,
     target = verify(backup_path)
     subprocess.run(
         ["pg_restore", "--clean", "--if-exists", "--no-owner", "--no-acl",
-         "--exit-on-error", "--dbname", database, str(target)],
+         "--exit-on-error", "--single-transaction", "--dbname", database, str(target)],
         env=env, check=True, stdin=subprocess.DEVNULL,
     )
     return database
