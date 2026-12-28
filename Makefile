@@ -1,4 +1,4 @@
-.PHONY: help setup run run-active run-quick run-no-pdf clean test dist history export-defectdojo docker-build docker-run web web-user scheduler work-items retention tickets postgres-migrate
+.PHONY: help setup run run-active run-quick run-no-pdf clean test dist history export-defectdojo docker-build docker-run web web-user scheduler work-items retention tickets postgres-migrate sqlite-export sqlite-import
 VENV := scripts/venv
 PY := $(VENV)/bin/python
 SHELL := /bin/bash
@@ -33,6 +33,13 @@ retention:
 postgres-migrate:
 	@test -n "$(AST_DATABASE_URL)" || (echo "Set AST_DATABASE_URL to a PostgreSQL migration DSN"; exit 1)
 	AST_DATABASE_URL="$(AST_DATABASE_URL)" $(PY) -m scripts.postgres_store migrate
+
+sqlite-export:
+	$(PY) scripts/sqlite_migration.py --platform-db "$(or $(PLATFORM_DB),reports/platform.sqlite3)" --scan-db "$(or $(SCAN_DB),reports/scan-history.sqlite3)" --snapshot "$(or $(SNAPSHOT),reports/sqlite-migration-snapshot.json)"
+
+sqlite-import:
+	@test -n "$(AST_DATABASE_URL)" || (echo "Set AST_DATABASE_URL to a fresh migrated PostgreSQL database"; exit 1)
+	AST_DATABASE_URL="$(AST_DATABASE_URL)" $(PY) scripts/sqlite_migration.py --snapshot "$(or $(SNAPSHOT),reports/sqlite-migration-snapshot.json)" --apply
 web-user:
 	@test -n "$(USERNAME)" || (echo "Usage: make web-user USERNAME=admin ROLE=admin"; exit 1)
 	$(PY) scripts/web_platform.py create-user --username "$(USERNAME)" --role "$(or $(ROLE),viewer)"
