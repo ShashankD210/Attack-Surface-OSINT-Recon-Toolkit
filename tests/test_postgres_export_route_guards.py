@@ -24,6 +24,7 @@ class PostgresExportRouteGuardTests(unittest.TestCase):
             "/reports/inventory.json",
             "/reports/inventory.csv",
             "/reports/scans.csv",
+            "/reports/inventory.pdf",
         ):
             with self.subTest(path=path):
                 response = self.client.get(path)

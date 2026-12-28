@@ -361,6 +361,66 @@ def create_app(config_path=None):
         return redirect(url_for("dashboard"))
 
 
+    @app.get("/reports/inventory.pdf")
+    @tenant_required
+    def download_inventory_pdf():
+        """Render only the authenticated tenant's integrity-checked snapshot."""
+        user = g.asm_user
+        with authenticated_tenant_connection(
+            user["id"], user["session_epoch"], user["organization_id"], dsn
+        ) as (db, _, _):
+            snapshot = db.execute(
+                """SELECT inventory,asset_count,content_sha256 FROM inventory_snapshots
+                   ORDER BY created_at DESC LIMIT 1"""
+            ).fetchone()
+        if snapshot is None:
+            abort(404)
+        encoded, count = _canonical_inventory(snapshot["inventory"])
+        digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        if count != snapshot["asset_count"] or digest != snapshot["content_sha256"].strip():
+            raise RuntimeError("tenant inventory snapshot integrity check failed")
+        try:
+            from weasyprint import HTML
+        except ImportError:
+            abort(503, "PDF report generation is unavailable on this server")
+        inventory = snapshot["inventory"]
+        target = str(inventory.get("target") or "Not specified")
+        generated = str(inventory.get("generated_at") or "Not recorded")
+        rows = []
+        for asset in inventory.get("assets", []):
+            rows.append(
+                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
+                    escape(str(asset.get("type") or "")),
+                    escape(str(asset.get("value") or "")),
+                    escape(str(asset.get("risk_score") or "")),
+                    escape(str(asset.get("confidence") or "")),
+                    escape(str(asset.get("assessment") or "")),
+                )
+            )
+        import io
+        document = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+        <title>Tenant inventory report</title>
+        <style>
+        @page { size: A4 landscape; margin: 16mm; }
+        body { font: 10pt sans-serif; color: #202938; }
+        h1 { font-size: 20pt; } .meta { color: #526071; margin-bottom: 18px; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { border: 1px solid #cbd3dd; padding: 6px; text-align: left;
+                 vertical-align: top; overflow-wrap: anywhere; }
+        th { background: #edf1f6; }
+        </style></head><body><h1>Attack Surface Inventory</h1>
+        <p class="meta">Target: """ + escape(target) + """<br>Generated: """ + escape(generated) + """
+        <br>Assets: """ + str(count) + """</p><table><thead><tr>
+        <th>Type</th><th>Asset</th><th>Risk</th><th>Confidence</th><th>Assessment</th>
+        </tr></thead><tbody>""" + "".join(rows) + """</tbody></table></body></html>"""
+        output = io.BytesIO()
+        HTML(string=document, base_url=None).write_pdf(output)
+        return Response(
+            output.getvalue(), mimetype="application/pdf",
+            headers={"Content-Disposition": 'attachment; filename="inventory.pdf"',
+                     "Cache-Control": "no-store", "Pragma": "no-cache"},
+        )
+
     @app.get("/reports/inventory.json")
     @tenant_required
     def download_inventory_json():
