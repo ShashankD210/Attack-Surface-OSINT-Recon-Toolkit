@@ -17,6 +17,9 @@ class StagingProbeTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 probe.validate_base_url(value)
 
+    def test_pdf_export_is_in_the_protected_route_probe(self):
+        self.assertIn("/reports/inventory.pdf", probe.SAFE_PATHS)
+
     def test_run_reports_missing_security_headers_and_protected_route_bypass(self):
         def fake_probe(url, timeout):
             status = 200 if url.endswith(("/healthz", "/dashboard", "/metrics", "/reports/inventory.pdf")) else 200
@@ -25,7 +28,7 @@ class StagingProbeTests(unittest.TestCase):
         original = probe.probe
         try:
             probe.probe = fake_probe
-            report = probe.run("https://staging.example.test", 4, 2, 1.0)
+            report = probe.run("https://staging.example.test", 5, 2, 1.0)
         finally:
             probe.probe = original
         self.assertFalse(report["pass"])
@@ -43,7 +46,7 @@ class StagingProbeTests(unittest.TestCase):
         finally:
             probe.probe = original
         self.assertTrue(report["pass"])
-        self.assertEqual(report["requests"], 4)
+        self.assertEqual(report["requests"], 5)
 
 
 if __name__ == "__main__":
