@@ -40,6 +40,12 @@ except ImportError:
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _csv_cell(value):
+    """Neutralize spreadsheet formula prefixes in untrusted exported values."""
+    value = "" if value is None else str(value)
+    return "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
+
+
 def _identity_hash(kind, value):
     return hashlib.sha256((kind + ":" + str(value).casefold()).encode()).hexdigest()
 
@@ -392,10 +398,10 @@ def create_app(config_path=None):
         writer = csv.writer(stream)
         writer.writerow(["type", "value", "target", "risk_score", "confidence", "assessment"])
         for asset in snapshot["inventory"].get("assets", []):
-            writer.writerow([asset.get("type", ""), asset.get("value", ""),
-                             snapshot["inventory"].get("target", ""),
-                             asset.get("risk_score", ""), asset.get("confidence", ""),
-                             asset.get("assessment", "")])
+            writer.writerow([_csv_cell(asset.get("type")), _csv_cell(asset.get("value")),
+                             _csv_cell(snapshot["inventory"].get("target")),
+                             _csv_cell(asset.get("risk_score")), _csv_cell(asset.get("confidence")),
+                             _csv_cell(asset.get("assessment"))])
         return Response(stream.getvalue(), mimetype="text/csv",
                         headers={"Content-Disposition": 'attachment; filename="inventory.csv"',
                                  "Cache-Control": "no-store"})
@@ -415,10 +421,12 @@ def create_app(config_path=None):
         writer.writerow(["scan_id", "target", "mode", "status", "started_at",
                          "finished_at", "asset_count", "risk_summary", "error"])
         for row in rows:
-            writer.writerow([row["scan_id"], row["target"], row["mode"], row["status"],
-                             row["started_at"], row["finished_at"], row["asset_count"],
-                             json.dumps(row["risk_summary"], sort_keys=True),
-                             row["error"] or ""])
+            writer.writerow([_csv_cell(row["scan_id"]), _csv_cell(row["target"]),
+                             _csv_cell(row["mode"]), _csv_cell(row["status"]),
+                             _csv_cell(row["started_at"]), _csv_cell(row["finished_at"]),
+                             _csv_cell(row["asset_count"]),
+                             _csv_cell(json.dumps(row["risk_summary"], sort_keys=True)),
+                             _csv_cell(row["error"])])
         return Response(stream.getvalue(), mimetype="text/csv",
                         headers={"Content-Disposition": 'attachment; filename="scans.csv"',
                                  "Cache-Control": "no-store"})
