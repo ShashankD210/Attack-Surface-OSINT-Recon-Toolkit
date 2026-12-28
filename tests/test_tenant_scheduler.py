@@ -30,12 +30,14 @@ class TenantSchedulerTests(unittest.TestCase):
                 result = tenant_scheduler.run_scheduled_target(
                     "example.com", user_id=7, organization_id="org-1",
                     output_root=output, config_path=root / "config.toml",
-                    dsn="postgresql://test", runner=lambda *a, **k: Completed(),
+                    dsn="postgresql://test", session_epoch=12,
+                    runner=lambda *a, **k: Completed(),
                 )
             self.assertEqual(result["status"], "completed")
             self.assertEqual(result["snapshot_id"], 42)
             start.assert_called_once()
             save.assert_called_once()
+            self.assertEqual(save.call_args.kwargs["session_epoch"], 12)
             finish.assert_called_once()
             self.assertEqual(finish.call_args.kwargs["status"], "completed")
 
@@ -47,7 +49,7 @@ class TenantSchedulerTests(unittest.TestCase):
                     tenant_scheduler.run_scheduled_target(
                         "example.com", user_id=7, organization_id="org-1",
                         output_root=Path(tmp), config_path=Path(tmp) / "config.toml",
-                        runner=lambda *a, **k: type("Failed", (), {"returncode": 3})(),
+                        session_epoch=12, runner=lambda *a, **k: type("Failed", (), {"returncode": 3})(),
                     )
             self.assertEqual(finish.call_args.kwargs["status"], "failed")
 
