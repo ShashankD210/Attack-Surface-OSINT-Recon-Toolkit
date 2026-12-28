@@ -192,23 +192,23 @@ class PostgresRepository:
                 if value is not None:
                     fields.append(column + "=%s")
                     values.append(value)
-            if not fields and role is None:
+            if fields:
+                if any(column + "=%s" in fields for column in ("active", "password_hash")):
+                    fields.append("session_epoch=session_epoch+1")
+                values.append(int(target_user_id))
+                row = db.execute(
+                    "UPDATE users SET " + ",".join(fields) + " WHERE id=%s RETURNING id,username,email,role,active,session_epoch",
+                    values,
+                ).fetchone()
+            else:
                 row = db.execute(
                     """SELECT u.id,u.username,u.email,u.role,u.active,u.session_epoch
                        FROM users u JOIN organization_memberships m ON m.user_id=u.id
                        WHERE u.id=%s AND m.organization_id=%s AND m.active=TRUE""",
                     (int(target_user_id), membership["organization_id"]),
                 ).fetchone()
-                if row is None:
-                    raise LookupError("active organization member not found")
-                return dict(row)
-            if any(column + "=%s" in fields for column in ("active", "password_hash")):
-                fields.append("session_epoch=session_epoch+1")
-            values.append(int(target_user_id))
-            row = db.execute(
-                "UPDATE users SET " + ",".join(fields) + " WHERE id=%s RETURNING id,username,email,role,active,session_epoch",
-                values,
-            ).fetchone()
+            if row is None:
+                raise LookupError("active organization member not found")
             if role is not None or active is not None:
                 db.execute(
                     """UPDATE organization_memberships SET role=%s,active=%s
