@@ -51,14 +51,14 @@ class PostgresRuntimeServiceTests(unittest.TestCase):
                           .9,'review',now(),now(),now()) RETURNING id""",
                 (self.org_a, "asset-a-" + suffix),
             ).fetchone()["id"]
-            db.execute(
+            self.item_b = db.execute(
                 """INSERT INTO work_items
                    (organization_id,asset_key,target,asset_type,asset_value,risk_score,
                     confidence,assessment,first_seen,last_seen,updated_at)
                    VALUES(%s,%s,'other.example','hostname','other.example',80,
-                          .9,'review',now(),now(),now())""",
+                          .9,'review',now(),now(),now()) RETURNING id""",
                 (self.org_b, "asset-b-" + suffix),
-            )
+            ).fetchone()["id"]
 
     def test_work_items_are_scoped_and_mutations_audited(self):
         rows = list_work_items(self.user, self.org_a, dsn=APP_DSN)
@@ -79,7 +79,7 @@ class PostgresRuntimeServiceTests(unittest.TestCase):
 
     def test_foreign_tenant_item_is_not_visible_or_mutable(self):
         with self.assertRaises(LookupError):
-            update_work_item(self.user, self.org_a, self.item_a + 999999,
+            update_work_item(self.user, self.org_a, self.item_b,
                              status="resolved", dsn=APP_DSN)
         with self.assertRaises(PermissionError):
             list_work_items(self.user, self.org_b, dsn=APP_DSN)
