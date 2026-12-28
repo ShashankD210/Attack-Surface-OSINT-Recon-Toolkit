@@ -26,7 +26,7 @@ work-items:
 
 tickets:
 	@test -n "$(PROVIDER)" || (echo "Usage: make tickets PROVIDER=jira|servicenow [APPLY=1]"; exit 1)
-	$(PY) scripts/ticket_integrations.py "$(PROVIDER)" $(if $(APPLY),--apply,)
+	$(PY) scripts/ticket_integrations.py "$(PROVIDER)" $(if $(filter 1,$(APPLY)),--apply,)
 retention:
 	$(PY) scripts/retention.py
 web-user:
