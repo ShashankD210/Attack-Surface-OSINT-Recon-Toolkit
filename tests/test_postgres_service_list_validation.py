@@ -1,6 +1,6 @@
 """Database-independent validation tests for PostgreSQL list services."""
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from scripts.postgres_services import (
     _validate_list_limit,
@@ -48,8 +48,9 @@ class PostgresServiceListValidationTests(unittest.TestCase):
 
     def test_scan_target_is_normalized_before_query(self):
         with patch("scripts.postgres_services.tenant_connection") as connect:
-            db = connect.return_value.__enter__.return_value[0]
+            db = MagicMock()
             db.execute.return_value.fetchall.return_value = []
+            connect.return_value.__enter__.return_value = (db, {"role": "viewer"})
             self.assertEqual(list_scans(1, "org", target="  EXAMPLE.COM  "), [])
             args = db.execute.call_args[0][1]
             self.assertEqual(args[0], "example.com")
