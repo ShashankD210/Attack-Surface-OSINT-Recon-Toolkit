@@ -20,6 +20,7 @@ def init_db(path=None):
   """)
   user_columns={row[1] for row in db.execute("PRAGMA table_info(users)")}
   if "email" not in user_columns: db.execute("ALTER TABLE users ADD COLUMN email TEXT")
+  if "session_epoch" not in user_columns: db.execute("ALTER TABLE users ADD COLUMN session_epoch INTEGER NOT NULL DEFAULT 0")
   columns={row[1] for row in db.execute("PRAGMA table_info(work_items)")}
   if "target" not in columns: db.execute("ALTER TABLE work_items ADD COLUMN target TEXT NOT NULL DEFAULT 'unknown'")
 def asset_key(asset,target="unknown"):return hashlib.sha256((str(target)+"|"+str(asset.get("type",""))+"|"+str(asset.get("value","")).strip().lower()).encode()).hexdigest()
