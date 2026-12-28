@@ -153,7 +153,8 @@ def consume_password_reset(token, new_password, hash_password, dsn=None):
 def set_mfa_secret(user_id, encrypted_secret, *, enabled=True, dsn=None):
     with connect(dsn) as db:
         row = db.execute(
-            """UPDATE users SET mfa_secret=%s,mfa_enabled=%s
+            """UPDATE users SET mfa_secret=%s,mfa_enabled=%s,
+               session_epoch=session_epoch+1
                WHERE id=%s AND active=TRUE RETURNING id""",
             (encrypted_secret, bool(enabled), int(user_id)),
         ).fetchone()
@@ -177,6 +178,13 @@ def replace_recovery_codes(user_id, codes, dsn=None):
     if len(hashes) != len(set(hashes)):
         raise ValueError("recovery codes must be unique")
     with connect(dsn) as db:
+        user = db.execute(
+            """UPDATE users SET session_epoch=session_epoch+1
+               WHERE id=%s AND active=TRUE RETURNING id""",
+            (int(user_id),),
+        ).fetchone()
+        if not user:
+            raise LookupError("active user not found")
         db.execute("DELETE FROM mfa_recovery_codes WHERE user_id=%s", (int(user_id),))
         for digest in hashes:
             db.execute(
