@@ -15,6 +15,8 @@ def send_password_reset_email(recipient, token):
     username = os.environ.get("AST_SMTP_USERNAME", "")
     password = os.environ.get("AST_SMTP_PASSWORD", "")
     starttls = os.environ.get("AST_SMTP_STARTTLS", "1") == "1"
+    if not starttls:
+        raise RuntimeError("SMTP STARTTLS is required for password-reset delivery")
     link = base + "/password-reset/" + quote(token, safe="")
     message = EmailMessage()
     message["Subject"] = "Attack Surface Toolkit password reset"
