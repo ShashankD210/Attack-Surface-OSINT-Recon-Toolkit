@@ -41,13 +41,24 @@ def _validate_web_backend():
   raise RuntimeError("AST_PLATFORM_DB must be a SQLite file path for the current Flask runtime; PostgreSQL DSNs are not supported here.")
 
 
+def _validate_cookie_security():
+ secure=os.environ.get("AST_COOKIE_SECURE","0").strip()
+ if secure not in {"0","1"}:
+  raise RuntimeError("AST_COOKIE_SECURE must be exactly 0 or 1.")
+ host=os.environ.get("AST_WEB_HOST","127.0.0.1").strip().lower()
+ if host not in {"127.0.0.1","localhost","::1"} and secure != "1":
+  raise RuntimeError("AST_COOKIE_SECURE=1 is required when AST_WEB_HOST is not loopback; terminate TLS at the trusted reverse proxy.")
+ return secure == "1"
+
+
 def create_app(config_path=None):
  load_dotenv()
  _validate_web_backend()
+ cookie_secure=_validate_cookie_security()
  secret=os.environ.get("AST_WEB_SECRET_KEY")
  if not secret or len(secret)<32:raise RuntimeError("Set AST_WEB_SECRET_KEY to a random value of at least 32 characters.")
  cfg=load_config(config_path);app=Flask(__name__);app.secret_key=secret
- app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Lax",SESSION_COOKIE_SECURE=os.environ.get("AST_COOKIE_SECURE","0")=="1",PERMANENT_SESSION_LIFETIME=28800,MAX_CONTENT_LENGTH=1024*1024)
+ app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Lax",SESSION_COOKIE_SECURE=cookie_secure,PERMANENT_SESSION_LIFETIME=28800,MAX_CONTENT_LENGTH=1024*1024)
  CSRFProtect(app);db_path=os.environ.get("AST_PLATFORM_DB","reports/platform.sqlite3");init_db(db_path);init_auth_schema(db_path)
  inventory_path=Path(os.environ.get("AST_INVENTORY_PATH","reports/reports/inventory.json"))
  if not inventory_path.is_absolute():inventory_path=ROOT/inventory_path
