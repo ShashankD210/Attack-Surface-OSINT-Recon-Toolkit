@@ -103,3 +103,13 @@ complete runtime cutover: Flask login/MFA, the scanner lifecycle, shared invento
 scheduler and ticket adapters still use SQLite. Do not configure PostgreSQL as
 the live application backend until the remaining rollout checklist in
 `docs/08-postgresql-tenant-isolation-roadmap.md` is complete.
+
+
+### PostgreSQL authentication repository (staged)
+
+PostgreSQL-native auth/session primitives are available in `scripts/postgres_auth.py`.
+They cover hashed one-time reset tokens, session-epoch invalidation, serialized login
+throttling, MFA secret storage, one-time recovery codes and verified organization
+membership discovery. They are integration-tested using the restricted PostgreSQL
+application role. Flask authentication still uses SQLite; do not mix these stores
+or switch the live web backend until the complete request/session adapter is ready.
