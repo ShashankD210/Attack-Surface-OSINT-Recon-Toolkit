@@ -20,6 +20,7 @@ class FlaskSessionSecurityTests(unittest.TestCase):
             "AST_PLATFORM_DB": str(self.db),
             "AST_WEB_SECRET_KEY": "test-secret-key-long-enough-for-route-security-tests",
             "AST_COOKIE_SECURE": "0",
+            "AST_WEB_BACKEND": "sqlite",
         })
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -90,6 +91,17 @@ class FlaskSessionSecurityTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 200)
         self.assertIn("asm_scans_total", response.get_data(as_text=True))
+
+
+    def test_postgres_web_backend_is_rejected_until_atomic_adapter_exists(self):
+        with patch.dict(os.environ, {"AST_WEB_BACKEND": "postgresql"}):
+            with self.assertRaisesRegex(RuntimeError, "still SQLite-backed"):
+                create_app()
+
+    def test_postgres_dsn_is_rejected_for_flask_platform_database(self):
+        with patch.dict(os.environ, {"AST_PLATFORM_DB": "postgresql://user:pass@localhost/platform"}):
+            with self.assertRaisesRegex(RuntimeError, "SQLite file path"):
+                create_app()
 
 
 if __name__ == "__main__":
