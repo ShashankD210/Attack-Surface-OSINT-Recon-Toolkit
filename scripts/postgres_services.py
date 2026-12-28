@@ -41,16 +41,40 @@ def list_work_items(user_id, organization_id, *, limit=200, status=None, dsn=Non
         return [dict(row) for row in db.execute(query, params).fetchall()]
 
 
-def update_work_item(user_id, organization_id, item_id, *, status=None,
-                     assigned_to=None, due_date=None, note=None, dsn=None):
+def _validate_work_item_update(item_id, status, assigned_to, due_date, note):
+    """Validate and normalize all caller-controlled values before DB access."""
+    if isinstance(item_id, bool) or not isinstance(item_id, int) or item_id < 1:
+        raise ValueError("item_id must be a positive integer")
     if status is not None and status not in STATUSES:
         raise ValueError("invalid status")
-    if due_date:
+    if assigned_to is not None:
+        if not isinstance(assigned_to, str):
+            raise ValueError("assigned_to must be a string")
+        assigned_to = assigned_to.strip()
+        if len(assigned_to) > 80:
+            raise ValueError("assigned_to must be at most 80 characters")
+        assigned_to = assigned_to or None
+    if due_date is not None:
+        if not isinstance(due_date, str):
+            raise ValueError("due date must use YYYY-MM-DD")
         try:
             if date.fromisoformat(due_date).isoformat() != due_date:
                 raise ValueError()
         except ValueError as exc:
             raise ValueError("due date must use YYYY-MM-DD") from exc
+    if note is not None:
+        if not isinstance(note, str):
+            raise ValueError("note must be a string")
+        if len(note) > 2000:
+            raise ValueError("note must be at most 2000 characters")
+    return assigned_to
+
+
+def update_work_item(user_id, organization_id, item_id, *, status=None,
+                     assigned_to=None, due_date=None, note=None, dsn=None):
+    assigned_to = _validate_work_item_update(
+        item_id, status, assigned_to, due_date, note
+    )
     with tenant_connection(user_id, organization_id, dsn) as (db, membership):
         if membership["role"] not in {"admin", "analyst"}:
             raise PermissionError("organization analyst or admin role required")
