@@ -44,10 +44,16 @@ def run_once(user_id: int, organization_id: str, *, session_epoch: int,
                 result = handler(row)
             except AmbiguousProviderResult:
                 reconcile = reconcilers.get(provider)
-                result = reconcile(row) if callable(reconcile) else None
+                try:
+                    result = reconcile(row) if callable(reconcile) else None
+                except Exception:
+                    # A failed reconciliation is still an ambiguous POST outcome.
+                    # Never fall through to the generic retry path, which could
+                    # issue a duplicate ticket on the next worker attempt.
+                    result = None
                 if result is None:
                     outcome = reschedule(user_id, organization_id, row["id"], row["lease_token"],
-                        "ambiguous provider result; manual reconciliation required",
+                        "ambiguous provider result; reconciliation unavailable or inconclusive",
                         session_epoch=session_epoch, delay_seconds=retry_delay_seconds,
                         max_attempts=row["attempts"], dsn=dsn)
                     counts["dead_lettered" if outcome["status"] == "dead" else "rescheduled"] += 1
