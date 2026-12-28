@@ -1,4 +1,4 @@
-.PHONY: help setup run run-active run-quick run-no-pdf clean test dist history export-defectdojo docker-build docker-run web web-user scheduler work-items retention tickets postgres-migrate sqlite-export sqlite-import
+.PHONY: help setup run run-active run-quick run-no-pdf clean test dist history export-defectdojo docker-build docker-run web web-user scheduler scheduler-tenant work-items retention tickets postgres-migrate sqlite-export sqlite-import
 VENV := scripts/venv
 PY := $(VENV)/bin/python
 SHELL := /bin/bash
