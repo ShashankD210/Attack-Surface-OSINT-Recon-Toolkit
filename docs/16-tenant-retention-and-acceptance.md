@@ -54,3 +54,17 @@ Record, for each staging restore rehearsal: backup timestamp and age, ciphertext
 ## Cloud workload identity
 
 The secret provider is still undecided. Keep the existing systemd credential-file contract until the deployment owner chooses a provider and supplies a staging account. Then add provider-specific workload identity as a separate deployment module, preserving the existing credential names. No provider SDK, cloud identity, offsite destination or live secret rotation is enabled by this change.
+
+
+## Generic offsite transfer for encrypted backups
+
+When an approved offsite destination is selected, the optional `rclone` adapter can transfer an existing age-encrypted archive and its checksum sidecar. Configure the rclone remote and credentials outside the repository (for example, a protected systemd credential/config file), and set `AST_BACKUP_OFFSITE_DESTINATION` to a remote path such as `vault:ast/postgres`:
+
+```sh
+python -m scripts.postgres_offsite_backup upload \
+  --backup /var/backups/ast/staging.dump.age
+python -m scripts.postgres_offsite_backup verify-remote \
+  --filename staging.dump.age
+```
+
+The adapter verifies the local archive before upload, uses rclone's immutable-copy option to avoid replacing existing remote objects, downloads the remote ciphertext and sidecar to a private temporary directory, and runs the age identity plus `pg_restore --list` verification against that remote copy. It never uploads a plaintext dump. The rclone configuration, remote IAM, object lock/immutability, lifecycle expiry, cross-region replication and recovery-key escrow remain deployment-owned and must be validated with the selected storage provider. This is an integration capability, not evidence that an offsite target is configured or that a retention policy is active.
