@@ -63,6 +63,20 @@ class TenantOutboxTests(unittest.TestCase):
             ).fetchone()
             self.assertEqual(visible["status"], "pending")
 
+    def test_expired_lease_cannot_acknowledge_or_reschedule(self):
+        enqueue(self.user, self.org, "jira", "expired-1", "expired-work-item-1",
+                {"summary": "Expired lease"}, dsn=APP_DSN)
+        row = claim(self.user, self.org, dsn=APP_DSN)[0]
+        with tenant_connection(self.user, self.org, APP_DSN) as (db, _):
+            db.execute(
+                "UPDATE integration_outbox SET leased_until=now()-interval '1 second' WHERE id=%s",
+                (row["id"],),
+            )
+        with self.assertRaises(LookupError):
+            mark_delivered(self.user, self.org, row["id"], row["lease_token"], dsn=APP_DSN)
+        with self.assertRaises(LookupError):
+            reschedule(self.user, self.org, row["id"], row["lease_token"], "late failure", dsn=APP_DSN)
+
     def test_retry_and_dead_letter_transition(self):
         enqueue(self.user, self.org, "servicenow", "7", "work-item-7",
                 {"short_description": "Review"}, dsn=APP_DSN)
