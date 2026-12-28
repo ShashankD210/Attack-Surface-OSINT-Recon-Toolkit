@@ -15,13 +15,14 @@ CREATE TABLE IF NOT EXISTS organization_memberships (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY(organization_id,user_id)
 );
-INSERT INTO organization_memberships(organization_id,user_id,role)
-SELECT o.id,u.id,u.role FROM organizations o CROSS JOIN users u
-WHERE o.slug='legacy-workspace' ON CONFLICT(organization_id,user_id) DO NOTHING;
+
 INSERT INTO organizations(slug,display_name)
 VALUES('legacy-workspace','Legacy workspace')
 ON CONFLICT(slug) DO NOTHING;
 
+INSERT INTO organization_memberships(organization_id,user_id,role)
+SELECT o.id,u.id,u.role FROM organizations o CROSS JOIN users u
+WHERE o.slug='legacy-workspace' ON CONFLICT(organization_id,user_id) DO NOTHING;
 ALTER TABLE work_items ADD COLUMN IF NOT EXISTS organization_id UUID;
 ALTER TABLE scans ADD COLUMN IF NOT EXISTS organization_id UUID;
 ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS organization_id UUID;
