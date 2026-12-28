@@ -8,6 +8,7 @@ routes are migrated and staging is validated.
 """
 from __future__ import annotations
 
+import psycopg
 from . import postgres_auth, postgres_outbox, postgres_services
 from .postgres_store import authenticated_tenant_connection, connect, add_member
 
@@ -156,11 +157,14 @@ class PostgresRepository:
         with self.authenticated_transaction(actor_id, session_epoch, organization_id) as (db, _, membership):
             if membership["role"] != "admin":
                 raise PermissionError("organization admin role required")
-            row = db.execute(
-                """INSERT INTO users(username,email,password_hash,role)
-                   VALUES(%s,%s,%s,'viewer') RETURNING id,username,email,role,active,session_epoch""",
-                (username, email, password_hash),
-            ).fetchone()
+            try:
+                row = db.execute(
+                    """INSERT INTO users(username,email,password_hash,role)
+                       VALUES(%s,%s,%s,'viewer') RETURNING id,username,email,role,active,session_epoch""",
+                    (username, email, password_hash),
+                ).fetchone()
+            except psycopg.IntegrityError as exc:
+                raise ValueError("username already exists") from exc
             add_member(db, organization_id, row["id"], role)
             db.execute(
                 """INSERT INTO audit_events
