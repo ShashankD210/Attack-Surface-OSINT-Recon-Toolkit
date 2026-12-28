@@ -30,8 +30,6 @@ class SQLiteSnapshotTests(unittest.TestCase):
         }]}, platform)
         audit("migrate-user", "fixture", "test", "1", {"fixture": True}, platform)
         _ensure_links(platform)
-        with ScanHistory(scans) as unused:
-            pass
         history = ScanHistory(scans)
         history.start("scan-fixture", "example.com", "passive", directory)
         history.finish("scan-fixture", "completed", 1, {"high": 1})
