@@ -6,6 +6,9 @@ services:
     environment:
       SHODAN_API_KEY: ${SHODAN_API_KEY:-}
       IPINFO_TOKEN: ${IPINFO_TOKEN:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      DEFECTDOJO_API_KEY: ${DEFECTDOJO_API_KEY:-}
+      DEFECTDOJO_ENGAGEMENT_ID: ${DEFECTDOJO_ENGAGEMENT_ID:-}
       AST_CONFIG: /app/config/toolkit.toml
     volumes:
       - ./reports:/app/reports

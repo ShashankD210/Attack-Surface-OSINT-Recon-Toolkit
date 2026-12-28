@@ -68,7 +68,7 @@ def main():
     try:
         run([str(py),str(ROOT/"scripts/merge_inventory.py"),str(out)+os.sep,"--out",str(prefix)],"merge_inventory",scan_id,args.domain)
         inventory=json.loads(inventory_path.read_text(encoding="utf-8")); inventory["target"]=args.domain
-        inventory=enrich_inventory(inventory)
+        inventory=enrich_inventory(inventory,config)
         inventory_path.write_text(json.dumps(inventory,indent=2,ensure_ascii=False),encoding="utf-8")
         write_inventory_csv(inventory,Path(str(prefix)+".csv"))
         run([str(py),str(ROOT/"scripts/generate_dashboard.py"),str(inventory_path),"--out",str(reports_dir/"report.html")],"dashboard",scan_id,args.domain)

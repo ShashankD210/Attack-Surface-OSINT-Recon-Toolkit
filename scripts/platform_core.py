@@ -47,6 +47,12 @@ def load_dotenv(path=None):
             os.environ.setdefault(key, value)
 
 
+def get_api_key(config, service):
+    """Resolve a configured API-key environment-variable name without storing secrets."""
+    env_name = config.get("api_keys", {}).get(service)
+    return os.environ.get(env_name, "") if env_name else ""
+
+
 def load_config(path=None):
     load_dotenv()
     config_path = Path(path or os.environ.get("AST_CONFIG", DEFAULT_CONFIG))
@@ -160,10 +166,13 @@ def canonical_value(value):
     return value.rstrip(".").lower()
 
 
-def assess_asset(asset):
+def assess_asset(asset, thresholds=None):
     """Return a transparent heuristic score and evidence confidence; never assert exploitability."""
     kind = str(asset.get("type", "")).lower()
     detail = asset.get("detail") if isinstance(asset.get("detail"), dict) else {}
+    thresholds = thresholds or {}
+    high_threshold = int(thresholds.get("high_threshold", 70))
+    medium_threshold = int(thresholds.get("medium_threshold", 40))
     score, reasons = 10, ["discovered asset; review business relevance"]
     confidence = SOURCE_CONFIDENCE.get(str(asset.get("source", "")).lower(), 0.50)
     status = "needs_review"
@@ -201,8 +210,7 @@ def assess_asset(asset):
         score, reasons = 15, ["historical URL; may be stale or no longer reachable"]
 
     score = max(0, min(100, int(score)))
-    threshold = 70
-    status = "high_review" if score >= threshold else "medium_review" if score >= 40 else "informational"
+    status = "high_review" if score >= high_threshold else "medium_review" if score >= medium_threshold else "informational"
     if confidence < 0.60:
         status = "low_confidence_review"
     return {"risk_score": score, "confidence": round(float(confidence), 2),
@@ -210,7 +218,7 @@ def assess_asset(asset):
             "confirmed_vulnerability": False}
 
 
-def enrich_inventory(inventory):
+def enrich_inventory(inventory, config=None):
     """Deduplicate by type + normalized value while retaining source provenance."""
     merged = {}
     for raw in inventory.get("assets", []):
@@ -234,7 +242,7 @@ def enrich_inventory(inventory):
     assets = list(merged.values())
     for asset in assets:
         # Use strongest provenance confidence but retain candidate penalties in assess_asset.
-        result = assess_asset(asset)
+        result = assess_asset(asset, (config or {}).get("scoring", {}))
         asset.update(result)
     assets.sort(key=lambda a: (-a["risk_score"], a["type"], a["value"]))
     inventory["assets"] = assets
