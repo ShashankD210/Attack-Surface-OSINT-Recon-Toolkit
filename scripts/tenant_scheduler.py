@@ -1,7 +1,7 @@
 """Tenant-aware passive scheduler entry point.
 
-Unlike the legacy scheduler, this runner requires a PostgreSQL-authenticated user
-and organization context. Every scheduled target is checked against that tenant's
+Unlike the legacy scheduler, this runner requires a tenant-bound PostgreSQL
+service principal and verifies its current user epoch and organization membership. Every scheduled target is checked against that tenant's
 active authorized-target grant before the pipeline is launched. Results are stored
 as tenant-scoped scan records and immutable inventory snapshots.
 """
