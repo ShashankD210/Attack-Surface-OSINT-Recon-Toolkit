@@ -2,6 +2,7 @@
 from __future__ import annotations
 import time
 import re
+import hashlib
 from typing import Any, Mapping
 from urllib.parse import quote
 import requests
@@ -13,7 +14,7 @@ def _marker(row):
     key = str(row.get("dedupe_key") or "")
     if not key or len(key) > 200 or not re.fullmatch(r"[A-Za-z0-9_.:-]+", key):
         raise ValueError("outbox event has an invalid dedupe key")
-    return "ast-" + key.replace(" ", "-")[:180]
+    return "ast-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:48]
 
 
 def _request(session, method, url, *, retry_rate_limit=False, **kwargs):
