@@ -11,8 +11,12 @@ import json
 from datetime import date
 from uuid import uuid4
 
-from .postgres_store import authenticated_tenant_connection, authorize_target, normalize_target
-from .platform_services import STATUSES
+try:
+    from .postgres_store import authenticated_tenant_connection, authorize_target, normalize_target
+    from .platform_services import STATUSES
+except ImportError:
+    from postgres_store import authenticated_tenant_connection, authorize_target, normalize_target
+    from platform_services import STATUSES
 
 
 def _audit(db, actor, action, object_type, object_id=None, details=None):
