@@ -62,6 +62,10 @@ def create_user(username,password,hash_password,role="viewer",path=None,*,email=
  if role not in ROLES:raise ValueError("role must be admin, analyst or viewer")
  if not username or len(username)>80 or any(c.isspace() for c in username):raise ValueError("username must be 1-80 characters with no spaces")
  if len(password)<14:raise ValueError("password must be at least 14 characters")
+ if email is not None:
+  from email.utils import parseaddr
+  email=str(email).strip()
+  if len(email)>254 or parseaddr(email)[1]!=email or "@" not in email:raise ValueError("invalid email address")
  init_db(path)
- with connect(path) as db:db.execute("INSERT INTO users(username,password_hash,role,created_at) VALUES(?,?,?,?)",(username,hash_password(password),role,now()))
+ with connect(path) as db:db.execute("INSERT INTO users(username,password_hash,role,created_at,email) VALUES(?,?,?,?,?)",(username,hash_password(password),role,now(),email))
  audit(username,"create","user",username,{"role":role},path)
