@@ -11,7 +11,7 @@ import json
 from datetime import date
 from uuid import uuid4
 
-from .postgres_store import tenant_connection, authorize_target
+from .postgres_store import tenant_connection, authorize_target, normalize_target
 from .platform_services import STATUSES
 
 
@@ -100,7 +100,7 @@ def start_scan(user_id, organization_id, target, mode, output_dir=None, dsn=None
         db.execute(
             """INSERT INTO scans(scan_id,organization_id,target,started_at,status,mode,output_dir)
                VALUES(%s,%s,%s,now(),'running',%s,%s)""",
-            (scan_id, str(organization_id), target, mode, output_dir),
+            (scan_id, str(organization_id), normalized, mode, output_dir),
         )
         _audit(db, user_id, "scan_started", "scan", scan_id,
                {"target": target, "mode": mode})
