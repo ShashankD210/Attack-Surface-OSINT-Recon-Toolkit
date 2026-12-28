@@ -96,6 +96,21 @@ python -m unittest discover -s tests -p 'test_postgres_*.py' -v
 python -m unittest discover -s tests -p 'test_web_session_security.py' -v
 ```
 
+Before using a broader approved load generator, run the repository's bounded
+read-only HTTP probe against the isolated staging Flask URL:
+
+```sh
+python scripts/staging_acceptance_probe.py https://staging.example.test \\
+  --confirm-staging --requests 40 --concurrency 4 --timeout 5
+```
+
+The probe sends GET requests only to `/healthz`, `/login`, `/dashboard`, and
+`/metrics`; it caps the request count and concurrency, requires HTTPS for
+non-loopback hosts, checks baseline security headers, and verifies that the
+unauthenticated dashboard/metrics routes do not return a successful response.
+It is a smoke/load gate, not a substitute for authenticated tenant-isolation
+or realistic capacity tests. Keep the JSON report with the staging evidence.
+
 Then run the external load generator approved by the staging owner, with a
 documented request mix and explicit rate/concurrency limits. Do not use
 production endpoints or real customer targets. Verify that cross-tenant
