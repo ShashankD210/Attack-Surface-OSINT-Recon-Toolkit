@@ -132,11 +132,14 @@ python -m scripts.postgres_encrypted_backup restore \
 ```
 
 The encrypted wrapper requires a private backup directory and private identity
-file, refuses to overwrite an existing archive, writes an encrypted artifact
-and SHA-256 sidecar, verifies the ciphertext checksum, decrypts to a temporary
-private directory for `pg_restore --list`, and uses a single-transaction,
-explicitly confirmed restore. Temporary plaintext is removed when the command
-exits. The SHA-256 sidecar detects accidental/tampered ciphertext but is not a
+file. It publishes the ciphertext and checksum sidecar with atomic, no-clobber
+hard links so concurrent backup jobs cannot silently replace an existing
+artifact; if sidecar publication fails, it removes the just-published archive.
+Verification requires a canonical 64-character SHA-256 digest and a sidecar
+filename matching the selected archive before decrypting to a temporary private
+directory for `pg_restore --list`. Identity symlinks and group/other-accessible
+identity files are rejected. Restore remains single-transaction and explicitly
+confirmed. Temporary plaintext is removed when the command exits. The SHA-256 sidecar detects accidental/tampered ciphertext but is not a
 signature; protect the backup destination and sidecar with the same access
 controls. Retain the decryption identity separately from the backup destination
 and test key rotation by keeping an approved recovery identity available for
@@ -164,9 +167,17 @@ an RPO/RTO until measured in a controlled restore exercise.
   handlers. Keep SQLite as an explicit legacy backend until every route and
   background job is proven to dispatch consistently to PostgreSQL. Do not
   claim full SQLite retirement based only on the PostgreSQL adapter tests.
-- **Cloud identity:** choose the actual cloud provider and deployment target
-  before binding workload identity. Keep the existing mounted-secret contract
-  as the interface; do not add cloud access keys to environment files or source.
+- **Cloud identity:** the provider is intentionally undecided. Until the
+  deployment owner selects AWS, Azure, GCP, or a self-hosted Vault deployment,
+  use the provider-neutral systemd `LoadCredential` interface already present
+  in the web, scheduler, and outbox units. Mount each secret as a separate
+  read-only credential file under `/run/credentials/<unit>/`, set
+  `AST_CREDENTIALS_DIR` to that unit-specific directory, and keep non-secret
+  settings in the corresponding `/etc/ast/*.env` file. Never put credentials,
+  cloud access keys, or private keys in environment files, Compose files, or
+  source control. When a provider is selected, implement its workload identity
+  adapter as a separate deployment change and preserve the same credential
+  names so application code does not become cloud-provider-specific.
 - **Rollback:** rehearse migration and rollback in staging using separate
   migration and runtime roles. Freeze writes, verify the restored tenant counts
   and migration ledger, measure restore duration/data-loss window, and record
