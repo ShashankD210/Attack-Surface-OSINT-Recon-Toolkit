@@ -43,3 +43,18 @@ class WebConsoleTests(unittest.TestCase):
    self.assertEqual(client.post("/work-items/1",data={"status":"resolved"}).status_code,403)
    os.environ.pop("AST_PLATFORM_DB",None);os.environ.pop("AST_WEB_SECRET_KEY",None)
 if __name__=="__main__":unittest.main()
+
+class RetentionTests(unittest.TestCase):
+ def test_jsonl_retention_dry_run_then_apply(self):
+  import json
+  from datetime import datetime,timedelta,timezone
+  from scripts.retention import prune_jsonl
+  with tempfile.TemporaryDirectory() as d:
+   path=Path(d)/"events.jsonl"
+   old=(datetime.now(timezone.utc)-timedelta(days=60)).isoformat()
+   fresh=datetime.now(timezone.utc).isoformat()
+   path.write_text(json.dumps({"timestamp":old})+"\n"+json.dumps({"timestamp":fresh})+"\n",encoding="utf-8")
+   self.assertEqual(prune_jsonl(path,30,False)["removed"],1)
+   self.assertEqual(len(path.read_text(encoding="utf-8").splitlines()),2)
+   self.assertEqual(prune_jsonl(path,30,True)["removed"],1)
+   self.assertEqual(len(path.read_text(encoding="utf-8").splitlines()),1)
