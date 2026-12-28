@@ -18,8 +18,8 @@ Provision an outbox-worker service principal for exactly one organization as des
 
 ```sh
 sudo systemctl daemon-reload
-sudo systemctl enable --now ast-postgres-outbox
-sudo systemctl status ast-postgres-outbox
+sudo systemctl enable --now ast-postgres-outbox ast-tenant-scheduler
+sudo systemctl status ast-postgres-outbox ast-tenant-scheduler
 journalctl -u ast-postgres-outbox -f
 ```
 
@@ -32,7 +32,7 @@ AST_DATABASE_MIGRATOR_URL="$AST_DATABASE_MIGRATOR_URL" \
   python -m scripts.postgres_service_identity create --name tenant-scheduler --organization-id "$ORG_UUID"
 ```
 
-Each command prints a high-entropy token once. Put the outbox token in a protected secret file named `AST_WORKER_TOKEN` and the scheduler token in `AST_SCHEDULER_TOKEN`; never save the output in source control or ordinary logs. Install `deploy/systemd/ast-tenant-scheduler.service` as well as the outbox worker unit to keep scheduled scans supervised. The service identity is bound to one organization and its analyst membership. Revoke it with `python -m scripts.postgres_service_identity revoke --id "$PRINCIPAL_UUID"` using the migration DSN. Revocation also disables its backing non-interactive user and invalidates its session epoch.
+Each command prints a high-entropy token once. Put the outbox token in a protected secret file named `AST_WORKER_TOKEN` and the scheduler token in `AST_SCHEDULER_TOKEN`; never save the output in source control or ordinary logs. Install `deploy/systemd/ast-tenant-scheduler.service` as well as the outbox worker unit to keep scheduled scans supervised. Set `scheduler.tenant_output_directory = "/var/lib/ast/tenant-scheduled"` in `/etc/ast/config.toml`, because the scheduler service runs with a read-only application tree and may write only under `/var/lib/ast`. The service identity is bound to one organization and its analyst membership. Revoke it with `python -m scripts.postgres_service_identity revoke --id "$PRINCIPAL_UUID"` using the migration DSN. Revocation also disables its backing non-interactive user and invalidates its session epoch.
 
 ## Provider credential names
 
