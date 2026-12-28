@@ -62,3 +62,12 @@ CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
   code_hash TEXT NOT NULL, used_at TIMESTAMPTZ,
   PRIMARY KEY(user_id,code_hash)
 );
+
+CREATE TABLE IF NOT EXISTS integration_attempts (
+  provider TEXT NOT NULL CHECK(provider IN ('jira','servicenow')),
+  work_item_id BIGINT NOT NULL REFERENCES work_items(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK(status IN ('pending','unknown','created','failed')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY(provider,work_item_id)
+);
