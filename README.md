@@ -74,8 +74,7 @@ The web console binds to localhost by default. Configure TLS/reverse proxy and s
 
 Create a local DefectDojo Generic Findings Import payload with `platform_core.py export-defectdojo`. Configure an HTTPS URL, enable the integration, set API token and engagement environment variables, and explicitly pass `--send` to upload. No network request is made during export or dry-run.
 
-## Outputs
-
+## Jira and ServiceNow tickets\n\nBoth integrations are disabled by default. Configure the provider URL/project and environment-based credentials in `config/toolkit.toml` and `.env`. Preview first with `python scripts/ticket_integrations.py jira` or `python scripts/ticket_integrations.py servicenow`; actual ticket creation requires the explicit `--apply` flag. Use `--item-id ID` to limit the operation. A local provider/work-item mapping prevents repeat creation after a successful response. Grant only the provider permissions needed to create the selected issue/incident type, and protect/rotate credentials.\n\n## Outputs\n
 `reports/data/` raw collection outputs; `reports/reports/` inventory, dashboard and reports; `reports/snapshots/` timestamped scan inventories; `reports/scan-history.sqlite3` scan lifecycle; `reports/platform.sqlite3` users, remediation items and audit events; `reports/toolkit.jsonl` structured logs.
 
 Python 3.11+ is required. Run `make test` for unit, workflow and syntax checks.
