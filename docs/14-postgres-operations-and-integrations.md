@@ -150,6 +150,10 @@ period, key identifier/version, backup timestamp, ciphertext checksum, restore
 duration, and measured RPO/RTO in the staging evidence register. Never report
 an RPO/RTO until measured in a controlled restore exercise.
 
+## Provider-neutral secret delivery
+
+The deployment secret-management provider is intentionally undecided. Until the hosting platform and workload identity are selected, use the provider-neutral file contract and provisioning checklist in `docs/15-provider-neutral-secret-management.md`. The PostgreSQL web, outbox, and tenant scheduler systemd units run `scripts.check_runtime_secrets` as `ExecStartPre`; startup fails closed if required mounted credential files are missing or have unsafe file types/permissions. This preflight does not authenticate to external services or validate cloud IAM. Keep provider-specific SDKs, IAM policies, and provisioning automation outside application request paths.
+
 ## Remaining external acceptance gates
 
 - **Provider staging:** use dedicated Jira and ServiceNow sandbox projects and
