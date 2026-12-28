@@ -45,6 +45,35 @@ class PostgresWorkItemValidationTests(unittest.TestCase):
                         update_work_item(1, "org", 1, note=note)
                     connect.assert_not_called()
 
+    def test_blank_assignment_is_written_as_clear(self):
+        existing = {
+            "id": 1, "status": "open", "assigned_to": "analyst@example.com",
+            "due_date": None, "notes": "",
+        }
+        updated = dict(existing, assigned_to=None)
+        with patch("scripts.postgres_services.tenant_connection") as connect, \
+             patch("scripts.postgres_services._audit"):
+            db = connect.return_value.__enter__.return_value[0]
+            db.execute.side_effect = [existing, updated]
+            result = update_work_item(1, "org", 1, assigned_to="   ")
+            self.assertIsNone(result["assigned_to"])
+            update_params = db.execute.call_args_list[1][0][1]
+            self.assertIsNone(update_params[1])
+
+    def test_omitted_assignment_preserves_existing_owner(self):
+        existing = {
+            "id": 1, "status": "open", "assigned_to": "analyst@example.com",
+            "due_date": None, "notes": "",
+        }
+        updated = dict(existing)
+        with patch("scripts.postgres_services.tenant_connection") as connect, \
+             patch("scripts.postgres_services._audit"):
+            db = connect.return_value.__enter__.return_value[0]
+            db.execute.side_effect = [existing, updated]
+            update_work_item(1, "org", 1, status="in_progress")
+            update_params = db.execute.call_args_list[1][0][1]
+            self.assertEqual(update_params[1], "analyst@example.com")
+
     def test_note_length_boundary_is_accepted(self):
         self.assertIsNone(_validate_work_item_update(1, None, None, None, "n" * 2000))
 
