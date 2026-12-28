@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Authenticated local web console for scan history and remediation tracking."""
-import argparse,os
+import argparse,os,hmac
 from functools import wraps
 from datetime import datetime,timezone
 from pathlib import Path
@@ -61,7 +61,35 @@ def create_app(config_path=None):
   response.headers["Content-Security-Policy"]="default-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'"
   return response
  @app.get("/healthz")
- def health():return {"status":"ok"}
+ def health():
+  try:
+   with connect(db_path) as db: db.execute("SELECT 1").fetchone()
+   ScanHistory(history_path).list_scans(limit=1)
+   return {"status":"ok","checks":{"platform_database":"ok","scan_history":"ok"}}
+  except Exception:
+   app.logger.exception("health check failed")
+   return {"status":"degraded","checks":{"database":"error"}},503
+ @app.get("/metrics")
+ def metrics():
+  token=os.environ.get("AST_METRICS_TOKEN","")
+  supplied=request.headers.get("Authorization","")
+  if not token or not hmac.compare_digest(supplied,"Bearer "+token):abort(401)
+  with ScanHistory(history_path).connect() as db:
+   rows=db.execute("SELECT status,COUNT(*) AS n FROM scans GROUP BY status").fetchall()
+   totals={str(row["status"]):int(row["n"]) for row in rows}
+   recent=db.execute("SELECT started_at,finished_at FROM scans WHERE finished_at IS NOT NULL ORDER BY started_at DESC LIMIT 500").fetchall()
+  lines=["# HELP asm_scans_total Scan runs grouped by terminal/current status.","# TYPE asm_scans_total gauge"]
+  for status,count in sorted(totals.items()):
+   safe=status.replace("\\\\","").replace('"',"")
+   lines.append(f'asm_scans_total{{status="{safe}"}} {count}')
+  durations=[]
+  for row in recent:
+   try:
+    start=datetime.fromisoformat(row["started_at"]);end=datetime.fromisoformat(row["finished_at"])
+    durations.append(max(0.0,(end-start).total_seconds()))
+   except (TypeError,ValueError):continue
+  lines.extend(["# HELP asm_scan_duration_seconds_recent_mean Mean duration of the most recent 500 completed scans.","# TYPE asm_scan_duration_seconds_recent_mean gauge",f"asm_scan_duration_seconds_recent_mean {sum(durations)/len(durations) if durations else 0:.3f}","# HELP asm_scan_duration_seconds_recent_count Number of scans in the recent duration window.","# TYPE asm_scan_duration_seconds_recent_count gauge",f"asm_scan_duration_seconds_recent_count {len(durations)}"])
+  return app.response_class("\\n".join(lines)+"\\n",mimetype="text/plain; version=0.0.4")
  @app.route("/login",methods=["GET","POST"])
  def login():
   if request.method=="POST":
