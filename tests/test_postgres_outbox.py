@@ -5,7 +5,8 @@ import uuid
 from unittest import skipUnless
 
 from scripts.postgres_store import add_member, connect, migrate
-from scripts.postgres_outbox import enqueue, claim, mark_delivered, reschedule
+from scripts.postgres_outbox import enqueue, enqueue_in_transaction, claim, mark_delivered, reschedule
+from scripts.postgres_store import tenant_connection
 
 APP_DSN = os.environ.get("AST_TEST_DATABASE_URL", "")
 MIGRATOR_DSN = os.environ.get("AST_DATABASE_URL", "")
@@ -50,6 +51,17 @@ class TenantOutboxTests(unittest.TestCase):
         mark_delivered(self.user, self.org, rows[0]["id"], rows[0]["lease_token"],
                        "AST-42", "https://jira.example/browse/AST-42", dsn=APP_DSN)
         self.assertEqual(claim(self.user, self.org, dsn=APP_DSN), [])
+
+    def test_enqueue_can_share_the_domain_transaction(self):
+        with tenant_connection(self.user, self.org, APP_DSN) as (db, _):
+            row = enqueue_in_transaction(
+                db, self.org, "jira", "atomic-1", "atomic-work-item-1",
+                {"summary": "Atomic event"},
+            )
+            visible = db.execute(
+                "SELECT status FROM integration_outbox WHERE id=%s", (row["id"],)
+            ).fetchone()
+            self.assertEqual(visible["status"], "pending")
 
     def test_retry_and_dead_letter_transition(self):
         enqueue(self.user, self.org, "servicenow", "7", "work-item-7",
