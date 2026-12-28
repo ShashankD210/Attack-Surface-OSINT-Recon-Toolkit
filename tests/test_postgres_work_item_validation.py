@@ -55,7 +55,7 @@ class PostgresWorkItemValidationTests(unittest.TestCase):
              patch("scripts.postgres_services._audit"):
             db = MagicMock()
             connect.return_value.__enter__.return_value = (db, {"role": "admin"})
-            db.execute.side_effect = [existing, updated]
+            db.execute.return_value.fetchone.side_effect = [existing, updated]
             result = update_work_item(1, "org", 1, assigned_to="   ")
             self.assertIsNone(result["assigned_to"])
             update_params = db.execute.call_args_list[1][0][1]
@@ -71,7 +71,7 @@ class PostgresWorkItemValidationTests(unittest.TestCase):
              patch("scripts.postgres_services._audit"):
             db = MagicMock()
             connect.return_value.__enter__.return_value = (db, {"role": "admin"})
-            db.execute.side_effect = [existing, updated]
+            db.execute.return_value.fetchone.side_effect = [existing, updated]
             update_work_item(1, "org", 1, status="in_progress")
             update_params = db.execute.call_args_list[1][0][1]
             self.assertEqual(update_params[1], "analyst@example.com")
