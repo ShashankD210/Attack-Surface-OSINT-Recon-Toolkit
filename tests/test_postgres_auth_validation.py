@@ -22,6 +22,14 @@ class PostgresAuthInputValidationTests(unittest.TestCase):
                         auth.replace_recovery_codes(1, codes)
                     connect.assert_not_called()
 
+    def test_recovery_code_input_must_be_a_collection(self):
+        for codes in (None, "single-code", b"single-code", 42):
+            with self.subTest(codes=codes):
+                with patch.object(auth, "connect") as connect:
+                    with self.assertRaises(ValueError):
+                        auth.replace_recovery_codes(1, codes)
+                    connect.assert_not_called()
+
     def test_recovery_codes_must_be_nonblank_strings(self):
         for codes in ([""], ["   "], [None], ["valid", "  "]):
             with self.subTest(codes=codes):
