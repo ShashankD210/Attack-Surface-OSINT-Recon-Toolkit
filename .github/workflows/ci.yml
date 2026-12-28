@@ -90,6 +90,8 @@ jobs:
           AST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ast_test
           AST_TEST_DATABASE_URL: postgresql://ast_app:ast_app_test@localhost:5432/ast_test
         run: python -m unittest discover -s tests -p 'test_postgres_outbox.py' -v
+      - name: Test PostgreSQL outbox worker orchestration
+        run: python -m unittest discover -s tests -p 'test_postgres_outbox_worker.py' -v
       - name: Create clean database for SQLite import test
         env:
           PGPASSWORD: postgres
