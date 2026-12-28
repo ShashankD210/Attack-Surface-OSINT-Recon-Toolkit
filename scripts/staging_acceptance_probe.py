@@ -36,6 +36,11 @@ def validate_base_url(value: str) -> str:
     return value.rstrip("/")
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        return None
+
+
 def probe(url: str, timeout: float) -> dict:
     request = urllib.request.Request(
         url,
@@ -44,7 +49,8 @@ def probe(url: str, timeout: float) -> dict:
     )
     started = time.perf_counter()
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        opener = urllib.request.build_opener(_NoRedirect())
+        with opener.open(request, timeout=timeout) as response:
             status = response.status
             headers = {key.lower(): value for key, value in response.headers.items()}
             response.read(65536)
