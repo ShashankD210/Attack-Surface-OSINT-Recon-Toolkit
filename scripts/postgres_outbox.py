@@ -9,7 +9,7 @@ import json
 import re
 from uuid import UUID
 
-from .postgres_store import tenant_connection
+from .postgres_store import authenticated_tenant_connection
 
 
 _SECRET_PATTERNS = (
@@ -76,8 +76,8 @@ def enqueue_in_transaction(db, organization_id, provider, aggregate_id, dedupe_k
 
 
 def enqueue(user_id, organization_id, provider, aggregate_id, dedupe_key,
-            payload, *, aggregate_type="work_item", dsn=None):
-    with tenant_connection(user_id, organization_id, dsn) as (db, membership):
+            payload, *, session_epoch, aggregate_type="work_item", dsn=None):
+    with authenticated_tenant_connection(user_id, session_epoch, organization_id, dsn) as (db, _, membership):
         if membership["role"] not in {"admin", "analyst"}:
             raise PermissionError("organization analyst or admin role required")
         return enqueue_in_transaction(
@@ -86,12 +86,12 @@ def enqueue(user_id, organization_id, provider, aggregate_id, dedupe_key,
         )
 
 
-def claim(user_id, organization_id, *, limit=10, lease_seconds=60, dsn=None):
+def claim(user_id, organization_id, *, session_epoch, limit=10, lease_seconds=60, dsn=None):
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("limit must be between 1 and 100")
     if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 10 <= lease_seconds <= 3600:
         raise ValueError("lease_seconds must be between 10 and 3600")
-    with tenant_connection(user_id, organization_id, dsn) as (db, membership):
+    with authenticated_tenant_connection(user_id, session_epoch, organization_id, dsn) as (db, _, membership):
         if membership["role"] not in {"admin", "analyst"}:
             raise PermissionError("organization analyst or admin role required")
         rows = db.execute(
@@ -116,7 +116,7 @@ def claim(user_id, organization_id, *, limit=10, lease_seconds=60, dsn=None):
 
 
 def mark_delivered(user_id, organization_id, outbox_id, lease_token,
-                   external_id=None, external_url=None, *, dsn=None):
+                   external_id=None, external_url=None, *, session_epoch, dsn=None):
     with tenant_connection(user_id, organization_id, dsn) as (db, membership):
         if membership["role"] not in {"admin", "analyst"}:
             raise PermissionError("organization analyst or admin role required")
@@ -133,7 +133,7 @@ def mark_delivered(user_id, organization_id, outbox_id, lease_token,
 
 
 def reschedule(user_id, organization_id, outbox_id, lease_token, error,
-               *, delay_seconds=60, max_attempts=8, dsn=None):
+               *, session_epoch, delay_seconds=60, max_attempts=8, dsn=None):
     if isinstance(delay_seconds, bool) or not isinstance(delay_seconds, int) or not 1 <= delay_seconds <= 86400:
         raise ValueError("delay_seconds must be between 1 and 86400")
     if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
