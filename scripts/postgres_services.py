@@ -94,8 +94,11 @@ def list_scans(user_id, organization_id, *, limit=50, target=None, dsn=None):
 def start_scan(user_id, organization_id, target, mode, output_dir=None, dsn=None):
     if mode not in {"passive", "active"}:
         raise ValueError("mode must be passive or active")
-    with tenant_connection(user_id, organization_id, dsn) as (db, _):
-        authorize_target(db, organization_id, target)
+    normalized = normalize_target(target)
+    with tenant_connection(user_id, organization_id, dsn) as (db, membership):
+        if membership["role"] not in {"admin", "analyst"}:
+            raise PermissionError("organization analyst or admin role required")
+        authorize_target(db, organization_id, normalized)
         scan_id = str(uuid4())
         db.execute(
             """INSERT INTO scans(scan_id,organization_id,target,started_at,status,mode,output_dir)
@@ -103,7 +106,7 @@ def start_scan(user_id, organization_id, target, mode, output_dir=None, dsn=None
             (scan_id, str(organization_id), normalized, mode, output_dir),
         )
         _audit(db, user_id, "scan_started", "scan", scan_id,
-               {"target": target, "mode": mode})
+               {"target": normalized, "mode": mode})
         return scan_id
 
 
@@ -113,7 +116,9 @@ def finish_scan(user_id, organization_id, scan_id, *, status, asset_count=0,
         raise ValueError("invalid terminal scan status")
     if int(asset_count) < 0:
         raise ValueError("asset_count cannot be negative")
-    with tenant_connection(user_id, organization_id, dsn) as (db, _):
+    with tenant_connection(user_id, organization_id, dsn) as (db, membership):
+        if membership["role"] not in {"admin", "analyst"}:
+            raise PermissionError("organization analyst or admin role required")
         row = db.execute(
             """UPDATE scans SET finished_at=now(),status=%s,asset_count=%s,
                risk_summary=%s::jsonb,error=%s
