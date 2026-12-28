@@ -45,8 +45,14 @@ def create_app(config_path=None):
  def current_user():
   uid=session.get("user_id")
   if not uid:return None
-  with connect(db_path) as db:row=db.execute("SELECT id,username,role,active FROM users WHERE id=?",(uid,)).fetchone()
-  return dict(row) if row and row["active"] else None
+  with connect(db_path) as db:row=db.execute("SELECT id,username,role,active,session_epoch FROM users WHERE id=?",(uid,)).fetchone()
+  if not row or not row["active"]:
+   session.clear()
+   return None
+  if session.get("session_epoch") != row["session_epoch"]:
+   session.clear()
+   return None
+  return dict(row)
  def login_required(fn):
   @wraps(fn)
   def wrapped(*args,**kwargs):
@@ -117,7 +123,7 @@ def create_app(config_path=None):
      app.logger.exception("MFA configuration error");valid=False
    if valid:
     for identity in identities:clear_login_failures(identity,db_path)
-    session.clear();session["user_id"]=row["id"];session.permanent=True
+    session.clear();session["user_id"]=row["id"];session["session_epoch"]=row["session_epoch"];session.permanent=True
     with connect(db_path) as db:db.execute("UPDATE users SET last_login=? WHERE id=?",(datetime.now(timezone.utc).isoformat(),row["id"]))
     audit(username,"login","user",username,path=db_path);return redirect(url_for("dashboard"))
    for identity in identities:record_login_failure(identity,db_path)
