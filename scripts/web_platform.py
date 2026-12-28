@@ -158,12 +158,12 @@ def main():
   from cryptography.fernet import Fernet
   print(Fernet.generate_key().decode())
  elif a.command=="mfa-enroll":
-  try:print("Add this provisioning URI to an authenticator app:\\n"+enroll_totp(a.username,db))
+  try:print("Add this provisioning URI to an authenticator app:\n"+enroll_totp(a.username,db))
   except (RuntimeError,LookupError) as exc:p.error(str(exc))
  elif a.command=="password-reset-token":
   with connect(db) as conn:row=conn.execute("SELECT id FROM users WHERE username=? AND active=1",(a.username,)).fetchone()
   if not row:p.error("active user not found")
-  print("Deliver this one-time token to the user through an approved secure channel (expires in 30 minutes):\\n"+issue_password_reset(row["id"],db))
+  print("Deliver this one-time token to the user through an approved secure channel (expires in 30 minutes):\n"+issue_password_reset(row["id"],db))
  elif a.command=="password-reset":
   import getpass
   token=getpass.getpass("One-time reset token: ");pw=getpass.getpass("New password (minimum 14 characters): ");confirm=getpass.getpass("Confirm new password: ")
