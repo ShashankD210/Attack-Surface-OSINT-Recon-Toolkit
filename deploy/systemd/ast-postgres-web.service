@@ -1,0 +1,33 @@
+[Unit]
+Description=Attack Surface Toolkit PostgreSQL Flask web platform
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ast
+Group=ast
+WorkingDirectory=/opt/attack-surface-toolkit
+EnvironmentFile=/etc/ast/web.env
+LoadCredential=AST_DATABASE_URL:/etc/ast/secrets/AST_DATABASE_URL
+LoadCredential=AST_WEB_SECRET_KEY:/etc/ast/secrets/AST_WEB_SECRET_KEY
+LoadCredential=AST_MFA_FERNET_KEY:/etc/ast/secrets/AST_MFA_FERNET_KEY
+LoadCredential=AST_SMTP_HOST:/etc/ast/secrets/AST_SMTP_HOST
+LoadCredential=AST_SMTP_FROM:/etc/ast/secrets/AST_SMTP_FROM
+LoadCredential=AST_SMTP_USERNAME:/etc/ast/secrets/AST_SMTP_USERNAME
+LoadCredential=AST_SMTP_PASSWORD:/etc/ast/secrets/AST_SMTP_PASSWORD
+LoadCredential=AST_PUBLIC_BASE_URL:/etc/ast/secrets/AST_PUBLIC_BASE_URL
+Environment=AST_CREDENTIALS_DIR=/run/credentials/ast-postgres-web.service
+ExecStart=/usr/bin/python3 -m scripts.web_platform serve --config /etc/ast/config.toml
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/ast
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
