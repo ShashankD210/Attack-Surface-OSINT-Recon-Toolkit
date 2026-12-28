@@ -117,7 +117,7 @@ def claim(user_id, organization_id, *, session_epoch, limit=10, lease_seconds=60
 
 def mark_delivered(user_id, organization_id, outbox_id, lease_token,
                    external_id=None, external_url=None, *, session_epoch, dsn=None):
-    with tenant_connection(user_id, organization_id, dsn) as (db, membership):
+    with authenticated_tenant_connection(user_id, session_epoch, organization_id, dsn) as (db, _, membership):
         if membership["role"] not in {"admin", "analyst"}:
             raise PermissionError("organization analyst or admin role required")
         row = db.execute(
@@ -139,7 +139,7 @@ def reschedule(user_id, organization_id, outbox_id, lease_token, error,
     if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
         raise ValueError("max_attempts must be a positive integer")
     safe_error = _redact_error(error)
-    with tenant_connection(user_id, organization_id, dsn) as (db, membership):
+    with authenticated_tenant_connection(user_id, session_epoch, organization_id, dsn) as (db, _, membership):
         if membership["role"] not in {"admin", "analyst"}:
             raise PermissionError("organization analyst or admin role required")
         row = db.execute(
