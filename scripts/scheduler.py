@@ -4,8 +4,12 @@ import argparse,logging,subprocess,sys,os,json,urllib.request
 from pathlib import Path
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
-try:from .platform_core import load_config
-except ImportError:from platform_core import load_config
+try:
+ from .platform_core import load_config
+ from .postgres_runtime_guard import require_legacy_pipeline_backend
+except ImportError:
+ from platform_core import load_config
+ from postgres_runtime_guard import require_legacy_pipeline_backend
 ROOT=Path(__file__).resolve().parents[1]
 def alert(event,details):
  url=os.environ.get("AST_ALERT_WEBHOOK_URL","")
@@ -20,6 +24,10 @@ def main():
  p=argparse.ArgumentParser(description="Run configured passive scans on a cron schedule")
  p.add_argument("--enable",action="store_true",help="Explicitly enable the scheduler process");p.add_argument("--config");a=p.parse_args()
  if not a.enable:p.error("scheduler is disabled by default; pass --enable after reviewing target scope")
+ try:
+  require_legacy_pipeline_backend()
+ except RuntimeError as exc:
+  p.error(str(exc))
  cfg=load_config(a.config);settings=cfg.get("scheduler",{})
  if not settings.get("enabled",False):p.error("set [scheduler].enabled = true in the selected TOML config")
  targets=settings.get("targets",[])
