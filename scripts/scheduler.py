@@ -24,11 +24,12 @@ def main():
  p=argparse.ArgumentParser(description="Run configured passive scans on a cron schedule")
  p.add_argument("--enable",action="store_true",help="Explicitly enable the scheduler process");p.add_argument("--config");a=p.parse_args()
  if not a.enable:p.error("scheduler is disabled by default; pass --enable after reviewing target scope")
+ cfg=load_config(a.config)
  try:
-  require_legacy_pipeline_backend()
+  require_legacy_pipeline_backend(platform_database=cfg.get("platform", {}).get("database"))
  except RuntimeError as exc:
   p.error(str(exc))
- cfg=load_config(a.config);settings=cfg.get("scheduler",{})
+ settings=cfg.get("scheduler",{})
  if not settings.get("enabled",False):p.error("set [scheduler].enabled = true in the selected TOML config")
  targets=settings.get("targets",[])
  if not targets:p.error("add authorized DNS hostnames to scheduler.targets")
