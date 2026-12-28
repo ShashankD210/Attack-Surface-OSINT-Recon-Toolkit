@@ -18,7 +18,9 @@ def init_db(path=None):
   CREATE INDEX IF NOT EXISTS work_items_status_risk ON work_items(status,risk_score);
   CREATE TABLE IF NOT EXISTS audit_events(id INTEGER PRIMARY KEY,actor TEXT NOT NULL,action TEXT NOT NULL,object_type TEXT NOT NULL,object_id TEXT,details TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL);
   """)
-  user_columns={row[1] for row in db.execute("PRAGMA table_info(users)")}\n  if "email" not in user_columns: db.execute("ALTER TABLE users ADD COLUMN email TEXT")\n  columns={row[1] for row in db.execute("PRAGMA table_info(work_items)")}
+  user_columns={row[1] for row in db.execute("PRAGMA table_info(users)")}
+  if "email" not in user_columns: db.execute("ALTER TABLE users ADD COLUMN email TEXT")
+  columns={row[1] for row in db.execute("PRAGMA table_info(work_items)")}
   if "target" not in columns: db.execute("ALTER TABLE work_items ADD COLUMN target TEXT NOT NULL DEFAULT 'unknown'")
 def asset_key(asset,target="unknown"):return hashlib.sha256((str(target)+"|"+str(asset.get("type",""))+"|"+str(asset.get("value","")).strip().lower()).encode()).hexdigest()
 def audit(actor,action,object_type,object_id=None,details=None,path=None):
@@ -54,7 +56,8 @@ def update_work_item(item_id,*,status=None,assigned_to=None,due_date=None,note=N
   row=db.execute("SELECT * FROM work_items WHERE id=?",(int(item_id),)).fetchone()
   if row is None:raise LookupError("work item not found")
   notes=row["notes"]
-  if note:notes=(notes+"\n" if notes else "")+f"[{now()}] {note[:2000]}"
+  if note:notes=(notes+"
+" if notes else "")+f"[{now()}] {note[:2000]}"
   db.execute("UPDATE work_items SET status=?,assigned_to=?,due_date=?,notes=?,updated_at=? WHERE id=?",(status if status is not None else row["status"],assigned_to if assigned_to is not None else row["assigned_to"],due_date if due_date is not None else row["due_date"],notes,now(),int(item_id)))
  audit(actor,"update","work_item",item_id,{"status":status,"assigned_to":assigned_to,"due_date":due_date,"note_added":bool(note)},path)
 def create_user(username,password,hash_password,role="viewer",path=None,*,email=None):
