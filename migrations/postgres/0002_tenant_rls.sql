@@ -26,18 +26,22 @@ ALTER TABLE work_items ADD COLUMN IF NOT EXISTS organization_id UUID;
 ALTER TABLE scans ADD COLUMN IF NOT EXISTS organization_id UUID;
 ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS organization_id UUID;
 ALTER TABLE integration_links ADD COLUMN IF NOT EXISTS organization_id UUID;
+ALTER TABLE integration_attempts ADD COLUMN IF NOT EXISTS organization_id UUID;
 UPDATE work_items SET organization_id=(SELECT id FROM organizations WHERE slug='legacy-workspace') WHERE organization_id IS NULL;
 UPDATE scans SET organization_id=(SELECT id FROM organizations WHERE slug='legacy-workspace') WHERE organization_id IS NULL;
 UPDATE audit_events SET organization_id=(SELECT id FROM organizations WHERE slug='legacy-workspace') WHERE organization_id IS NULL;
 UPDATE integration_links SET organization_id=(SELECT id FROM organizations WHERE slug='legacy-workspace') WHERE organization_id IS NULL;
+UPDATE integration_attempts SET organization_id=(SELECT id FROM organizations WHERE slug='legacy-workspace') WHERE organization_id IS NULL;
 ALTER TABLE work_items ALTER COLUMN organization_id SET NOT NULL;
 ALTER TABLE scans ALTER COLUMN organization_id SET NOT NULL;
 ALTER TABLE audit_events ALTER COLUMN organization_id SET NOT NULL;
 ALTER TABLE integration_links ALTER COLUMN organization_id SET NOT NULL;
+ALTER TABLE integration_attempts ALTER COLUMN organization_id SET NOT NULL;
 ALTER TABLE work_items ADD CONSTRAINT work_items_org_fk FOREIGN KEY(organization_id) REFERENCES organizations(id);
 ALTER TABLE scans ADD CONSTRAINT scans_org_fk FOREIGN KEY(organization_id) REFERENCES organizations(id);
 ALTER TABLE audit_events ADD CONSTRAINT audit_events_org_fk FOREIGN KEY(organization_id) REFERENCES organizations(id);
 ALTER TABLE integration_links ADD CONSTRAINT integration_links_org_fk FOREIGN KEY(organization_id) REFERENCES organizations(id);
+ALTER TABLE integration_attempts ADD CONSTRAINT integration_attempts_org_fk FOREIGN KEY(organization_id) REFERENCES organizations(id);
 ALTER TABLE work_items DROP CONSTRAINT IF EXISTS work_items_asset_key_key;
 CREATE UNIQUE INDEX IF NOT EXISTS work_items_org_asset_key ON work_items(organization_id,asset_key);
 CREATE TABLE IF NOT EXISTS authorized_targets (
@@ -55,7 +59,7 @@ CREATE INDEX IF NOT EXISTS authorized_targets_lookup ON authorized_targets(organ
 DO $$
 DECLARE t TEXT;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['work_items','scans','audit_events','integration_links','authorized_targets']
+  FOREACH t IN ARRAY ARRAY['work_items','scans','audit_events','integration_links','integration_attempts','authorized_targets']
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',t);
