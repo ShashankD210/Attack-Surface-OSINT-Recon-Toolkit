@@ -25,7 +25,7 @@ class EncryptedBackupTests(unittest.TestCase):
                 encrypted.backup("postgresql://u:p@localhost/ast", output, recipient="age1test")
             self.assertEqual(output.read_bytes(), b"ciphertext")
             self.assertTrue(output.with_name(output.name + ".sha256").is_file())
-            self.assertEqual(list(root.iterdir()), [output, output.with_name(output.name + ".sha256")])
+            self.assertEqual(sorted(root.iterdir()), sorted([output, output.with_name(output.name + ".sha256")]))
 
     def test_verify_checks_ciphertext_checksum_before_decryption(self):
         with tempfile.TemporaryDirectory() as tmp:
