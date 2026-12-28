@@ -53,7 +53,7 @@ def main():
         )
     except RuntimeError as exc:
         p.error(str(exc))
-     out=Path(args.out or config.get("output",{}).get("directory","reports")).expanduser()
+    out=Path(args.out or config.get("output",{}).get("directory","reports")).expanduser()
     if not out.is_absolute(): out=ROOT/out
     out=out.resolve(); configure_logging(config,out)
     scan_id=uuid.uuid4().hex; mode="active_opt_in" if args.include_active else "passive"
