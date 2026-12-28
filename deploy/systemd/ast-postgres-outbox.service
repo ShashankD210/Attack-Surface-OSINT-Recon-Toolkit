@@ -9,6 +9,14 @@ User=ast
 Group=ast
 WorkingDirectory=/opt/attack-surface-toolkit
 EnvironmentFile=/etc/ast/worker.env
+LoadCredential=AST_DATABASE_URL:/etc/ast/secrets/AST_DATABASE_URL
+LoadCredential=AST_JIRA_BASE_URL:/etc/ast/secrets/AST_JIRA_BASE_URL
+LoadCredential=AST_JIRA_EMAIL:/etc/ast/secrets/AST_JIRA_EMAIL
+LoadCredential=AST_JIRA_API_TOKEN:/etc/ast/secrets/AST_JIRA_API_TOKEN
+LoadCredential=AST_JIRA_PROJECT_KEY:/etc/ast/secrets/AST_JIRA_PROJECT_KEY
+LoadCredential=AST_SERVICENOW_BASE_URL:/etc/ast/secrets/AST_SERVICENOW_BASE_URL
+LoadCredential=AST_SERVICENOW_USERNAME:/etc/ast/secrets/AST_SERVICENOW_USERNAME
+LoadCredential=AST_SERVICENOW_PASSWORD:/etc/ast/secrets/AST_SERVICENOW_PASSWORD
 Environment=AST_CREDENTIALS_DIR=/run/credentials/ast-postgres-outbox.service
 ExecStart=/usr/bin/python3 -m scripts.postgres_outbox_daemon
 Restart=always
