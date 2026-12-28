@@ -26,6 +26,11 @@ def init_auth_schema(path=None):
           expires_at TEXT NOT NULL, used_at TEXT,
           FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
         );
+        CREATE TABLE IF NOT EXISTS mfa_recovery_codes(
+          user_id INTEGER NOT NULL, code_hash TEXT NOT NULL, used_at TEXT,
+          PRIMARY KEY(user_id,code_hash),
+          FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
         """)
         columns = {row[1] for row in db.execute("PRAGMA table_info(users)")}
         if "mfa_secret" not in columns:
@@ -131,20 +136,50 @@ def enroll_totp(username, path=None):
     secret = pyotp.random_base32()
     encrypted = _fernet().encrypt(secret.encode()).decode()
     set_totp_secret(username, encrypted, path)
-    return pyotp.totp.TOTP(secret).provisioning_uri(name=username, issuer_name="Attack Surface Toolkit")
+    with connect(path) as db:
+        user = db.execute("SELECT id FROM users WHERE username=? AND active=1", (username,)).fetchone()
+    codes = create_recovery_codes(user["id"], path)
+    uri = pyotp.totp.TOTP(secret).provisioning_uri(name=username, issuer_name="Attack Surface Toolkit")
+    return uri, codes
+
+
+def create_recovery_codes(user_id, path=None, count=10):
+    init_auth_schema(path)
+    codes = [secrets.token_hex(5) for _ in range(count)]
+    with connect(path) as db:
+        db.execute("DELETE FROM mfa_recovery_codes WHERE user_id=?", (int(user_id),))
+        for code in codes:
+            db.execute("INSERT INTO mfa_recovery_codes(user_id,code_hash) VALUES(?,?)",
+                       (int(user_id), hashlib.sha256(code.encode()).hexdigest()))
+    return codes
+
+
+def verify_recovery_code(user_id, code, path=None):
+    if not code:
+        return False
+    init_auth_schema(path)
+    digest = hashlib.sha256(str(code).strip().encode()).hexdigest()
+    with connect(path) as db:
+        row = db.execute("SELECT used_at FROM mfa_recovery_codes WHERE user_id=? AND code_hash=?",
+                         (int(user_id), digest)).fetchone()
+        if not row or row["used_at"]:
+            return False
+        db.execute("UPDATE mfa_recovery_codes SET used_at=? WHERE user_id=? AND code_hash=?",
+                   (now(), int(user_id), digest))
+        return True
 
 
 def get_totp_secret(user_id, path=None):
     init_auth_schema(path)
     with connect(path) as db:
-        row = db.execute("SELECT mfa_secret,mfa_enabled FROM users WHERE id=? AND active=1", (user_id,)).fetchone()
-        return (row["mfa_secret"], bool(row["mfa_enabled"])) if row else (None, False)
+        row = db.execute("SELECT mfa_secret,mfa_enabled,role FROM users WHERE id=? AND active=1", (user_id,)).fetchone()
+        return (row["mfa_secret"], bool(row["mfa_enabled"]), row["role"]) if row else (None, False, None)
 
 
 def verify_totp(user_id, code, path=None):
-    encrypted, enabled = get_totp_secret(user_id, path)
+    encrypted, enabled, role = get_totp_secret(user_id, path)
     if not enabled or not encrypted:
-        return os.environ.get("AST_MFA_REQUIRED", "0") != "1"
+        return role != "admin" and os.environ.get("AST_MFA_REQUIRED", "0") != "1"
     try:
         secret = _fernet().decrypt(encrypted.encode()).decode()
         return pyotp.TOTP(secret).verify(str(code or "").strip(), valid_window=1)
