@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "attack-surface-toolkit"
-version = "1.0.0"
-description = "Attack surface & OSINT recon toolkit for authorized assessments"
+version = "1.1.0"
+description = "Passive-first attack surface discovery, inventory, risk triage and reporting"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = [
     "requests>=2.31.0",

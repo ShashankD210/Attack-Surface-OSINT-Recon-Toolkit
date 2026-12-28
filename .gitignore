@@ -1,0 +1,23 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+
+# Scan output may contain sensitive organizational data
+reports/
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+scripts/venv/
+
+# Local tooling
+.coverage
+htmlcov/
+.pytest_cache/

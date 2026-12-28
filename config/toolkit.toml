@@ -1,0 +1,29 @@
+# Safe defaults. Put secrets in environment variables, never in this file.
+[scan]
+passive_only = true
+request_timeout_seconds = 12
+user_agent = "AttackSurfaceToolkit/1.1 (authorized-security-assessment)"
+max_dashboard_assets = 2000
+
+[output]
+directory = "reports"
+history_database = "reports/scan-history.sqlite3"
+log_file = "reports/toolkit.jsonl"
+retain_raw_data = true
+
+[api_keys]
+# Values are environment-variable NAMES, not secrets.
+shodan = "SHODAN_API_KEY"
+ipinfo = "IPINFO_TOKEN"
+github = "GITHUB_TOKEN"
+
+[scoring]
+# Heuristic scores are prioritization hints, not vulnerability confirmations.
+high_threshold = 70
+medium_threshold = 40
+
+[integrations.defectdojo]
+enabled = false
+base_url = ""
+api_key_env = "DEFECTDOJO_API_KEY"
+engagement_id_env = "DEFECTDOJO_ENGAGEMENT_ID"

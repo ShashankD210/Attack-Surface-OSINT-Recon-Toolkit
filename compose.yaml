@@ -1,0 +1,13 @@
+services:
+  scanner:
+    build: .
+    image: attack-surface-toolkit:latest
+    command: ["example.com", "--out", "/app/reports"]
+    environment:
+      SHODAN_API_KEY: ${SHODAN_API_KEY:-}
+      IPINFO_TOKEN: ${IPINFO_TOKEN:-}
+      AST_CONFIG: /app/config/toolkit.toml
+    volumes:
+      - ./reports:/app/reports
+      - ./config:/app/config:ro
+    # Active checks are intentionally not enabled in the default command.
