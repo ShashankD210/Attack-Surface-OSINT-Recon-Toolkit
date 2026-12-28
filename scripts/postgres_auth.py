@@ -176,7 +176,12 @@ def get_mfa_secret(user_id, dsn=None):
 
 
 def replace_recovery_codes(user_id, codes, dsn=None):
-    values = list(codes)
+    if codes is None or isinstance(codes, (str, bytes)):
+        raise ValueError("recovery codes must be a collection of 1 to 10 strings")
+    try:
+        values = list(codes)
+    except TypeError as exc:
+        raise ValueError("recovery codes must be an iterable of strings") from exc
     if not 1 <= len(values) <= 10:
         raise ValueError("provide between 1 and 10 recovery codes")
     if any(not isinstance(code, str) or not code.strip() for code in values):
