@@ -41,3 +41,8 @@ Retention is disabled by default. Set `[retention].enabled = true` and review th
 ## Remaining production blockers
 
 The current application remains single-workspace and SQLite-backed. PostgreSQL needs a versioned schema migration and a tested dual-backup/rollback procedure. Tenant isolation must be enforced at every query and at target authorization boundaries, not just by adding an organization field. MFA, login throttling and secure password-reset tokens must be implemented before internet-facing use. Jira/ServiceNow integrations need provider-specific OAuth/API credential handling, idempotency, retry policy and an operator-approved ticket-creation mode. The CI Docker build validates image construction, but does not replace staging deployment, restore drills, load testing, TLS/reverse-proxy validation or incident-response exercises.
+
+
+### Remote session-cookie guard
+
+The web console accepts only `AST_COOKIE_SECURE=0` or `AST_COOKIE_SECURE=1`. When `AST_WEB_HOST` is set to a non-loopback address (for example, `0.0.0.0`), application startup is blocked unless `AST_COOKIE_SECURE=1`. Remote deployments must terminate TLS at a trusted reverse proxy and must not expose the built-in development server directly. Keep `AST_COOKIE_SECURE=0` only for local HTTP development; the example environment file is not a production configuration.
