@@ -52,6 +52,23 @@ with a stable interface for:
 The adapter should expose domain operations, not raw connections or generic
 SQL execution to Flask route handlers.
 
+## Session-bound transaction primitive
+
+The staged store now exposes `authenticated_tenant_connection(user_id,
+session_epoch, organization_id)`. It starts one transaction, binds the
+authenticated user context, locks the user row with `FOR SHARE`, rejects
+inactive accounts or stale session epochs, and then verifies active
+organization membership before setting the organization context. The user
+row lock remains held until the protected operation commits, so a concurrent
+account disablement or session-epoch increment cannot race an operation that
+has already passed its session check.
+
+This primitive is the required entry point for future browser-session-backed
+tenant operations. The older `tenant_connection` remains available for
+non-browser service and scheduler workflows; it must not be used as a
+substitute for session validation in Flask request handlers. The Flask runtime
+has not yet been migrated to this primitive and remains SQLite-backed.
+
 ## Transaction and tenant-isolation rules
 
 - Use the restricted non-owner application database role at runtime; reserve
