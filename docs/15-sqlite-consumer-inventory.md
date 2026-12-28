@@ -42,9 +42,7 @@ runtime behavior.
 4. **Migrate scan history and retention:** add tenant-aware PostgreSQL retention
    operations with bounded batches, audit records, dry-run default and
    per-organization retention policy. Preserve legal/incident holds.
-5. **Migrate pipeline writes:** make the pipeline explicitly select a supported
-   PostgreSQL tenant/service identity for multi-tenant operation. Keep offline
-   runs isolated in SQLite only when they cannot access shared production data.
+5. **Migrate pipeline writes:** integrate the new `postgres_scan_worker` lifecycle with a durable worker queue and explicit per-job output isolation. Only after the subprocess pipeline writes inventory/remediation data through tenant-aware PostgreSQL services should PostgreSQL scheduler execution be enabled. Keep offline runs isolated in SQLite only when they cannot access shared production data.
 6. **Migrate ticket automation:** direct all multi-tenant ticket work through
    the PostgreSQL outbox. Keep external writes disabled until sandbox contract
    and reconciliation tests pass.
@@ -61,7 +59,8 @@ runtime behavior.
   implemented in separate PostgreSQL modules.
 - The tenant-scoped PDF inventory endpoint (`GET /reports/inventory.pdf`) is merged in PR #57 and covered by route-guard and adapter tests.
 - Tenant-aware PostgreSQL scan-history and inventory-snapshot retention is implemented by migration `0009_tenant_retention.sql` and `scripts/postgres_retention.py`, with dry-run default, bounded deletion, per-organization policy, legal hold and audit records. The old SQLite retention and standalone ticket CLIs now fail closed when `AST_WEB_BACKEND=postgres`.
-- Full CLI/background SQLite retirement is **not complete**; pipeline `ScanHistory` and legacy platform services remain SQLite consumers.
+- A tenant-bound PostgreSQL scan-worker API is now available in `scripts/postgres_scan_worker.py`. It authenticates a service-principal token, derives the user and organization from the database, and delegates start/finish/list operations to the existing session-epoch, membership, RLS and authorized-target checks. Its restricted-role integration suite runs in CI.
+- The legacy `scripts/run_pipeline.py` still uses SQLite `ScanHistory` and `platform_services.sync_work_items`; the new worker API does not yet execute the OSINT subprocess pipeline or replace those local persistence paths. Full CLI/background SQLite retirement is **not complete**.
 - No live staging database was available for tenant-data reconciliation.
 - No SQLite data was deleted or modified as part of this audit.
 - No RPO/RTO, staging isolation, provider credential, or production cutover
