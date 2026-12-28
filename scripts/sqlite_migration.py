@@ -13,7 +13,10 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from .postgres_store import connect
+try:
+    from .postgres_store import connect
+except ImportError:
+    from postgres_store import connect
 
 PLATFORM_TABLES = (
     "users", "work_items", "audit_events", "login_attempts",
@@ -115,6 +118,10 @@ def import_snapshot(snapshot_path, dsn=None, apply=False):
                     column_sql = ",".join(f'"{column}"' for column in columns)
                     db.execute(f'INSERT INTO "{source_table}" ({column_sql}) VALUES ({placeholders})',
                                tuple(row[column] for column in columns))
+            for table in targets:
+                imported = db.execute(f'SELECT COUNT(*) AS n FROM "{table}"').fetchone()["n"]
+                if imported != counts.get(table, 0):
+                    raise RuntimeError(f"post-import row-count mismatch for {table}: {imported}")
             for table in ("users", "work_items", "audit_events"):
                 db.execute(f"""SELECT setval(pg_get_serial_sequence('{table}','id'),
                     GREATEST(COALESCE((SELECT MAX(id) FROM "{table}"),1),1),
