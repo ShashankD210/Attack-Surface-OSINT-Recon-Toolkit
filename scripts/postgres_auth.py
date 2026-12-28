@@ -237,3 +237,35 @@ def list_user_organizations(user_id, dsn=None):
                 (int(user_id),),
             ).fetchall()
             return [dict(row) for row in rows]
+
+
+def enroll_mfa(user_id, encrypted_secret, recovery_codes, dsn=None):
+    """Atomically enable MFA, rotate recovery codes, and invalidate sessions."""
+    if not isinstance(encrypted_secret, str) or not encrypted_secret.strip():
+        raise ValueError("encrypted MFA secret is required")
+    if recovery_codes is None or isinstance(recovery_codes, (str, bytes)):
+        raise ValueError("recovery codes must be a collection of 1 to 10 strings")
+    try:
+        values = [code.strip() if isinstance(code, str) else "" for code in recovery_codes]
+    except TypeError as exc:
+        raise ValueError("recovery codes must be an iterable of strings") from exc
+    if not 1 <= len(values) <= 10 or any(not code for code in values):
+        raise ValueError("provide 1 to 10 non-empty recovery codes")
+    hashes = [hashlib.sha256(code.encode("utf-8")).hexdigest() for code in values]
+    if len(hashes) != len(set(hashes)):
+        raise ValueError("recovery codes must be unique")
+    with connect(dsn) as db:
+        row = db.execute(
+            """UPDATE users SET mfa_secret=%s,mfa_enabled=TRUE,
+               session_epoch=session_epoch+1
+               WHERE id=%s AND active=TRUE RETURNING id""",
+            (encrypted_secret, int(user_id)),
+        ).fetchone()
+        if not row:
+            raise LookupError("active user not found")
+        db.execute("DELETE FROM mfa_recovery_codes WHERE user_id=%s", (int(user_id),))
+        for digest in hashes:
+            db.execute(
+                "INSERT INTO mfa_recovery_codes(user_id,code_hash) VALUES(%s,%s)",
+                (int(user_id), digest),
+            )

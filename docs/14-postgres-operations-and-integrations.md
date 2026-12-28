@@ -34,6 +34,30 @@ AST_DATABASE_MIGRATOR_URL="$AST_DATABASE_MIGRATOR_URL" \
 
 Each command prints a high-entropy token once. Put the outbox token in a protected secret file named `AST_WORKER_TOKEN` and the scheduler token in `AST_SCHEDULER_TOKEN`; never save the output in source control or ordinary logs. Install `deploy/systemd/ast-tenant-scheduler.service` and `deploy/systemd/ast-postgres-web.service` as well as the outbox worker unit. Set `AST_WEB_BACKEND=postgres`, `AST_WEB_HOST` and `AST_COOKIE_SECURE=1` in `/etc/ast/web.env`; the web unit loads the database, Flask signing, MFA and SMTP credentials through systemd credentials. Set `scheduler.tenant_output_directory = "/var/lib/ast/tenant-scheduled"` in `/etc/ast/config.toml`, because the scheduler service runs with a read-only application tree and may write only under `/var/lib/ast`. The service identity is bound to one organization and its analyst membership. Revoke it with `python -m scripts.postgres_service_identity revoke --id "$PRINCIPAL_UUID"` using the migration DSN. Revocation also disables its backing non-interactive user and invalidates its session epoch.
 
+
+## PostgreSQL administrator MFA enrollment
+
+PostgreSQL administrators are required to use TOTP MFA. Enroll each account
+with the one-time operator CLI after creating the user and before handing over
+the account:
+
+```sh
+AST_DATABASE_MIGRATOR_URL="$AST_DATABASE_MIGRATOR_URL" \
+AST_MFA_FERNET_KEY="$AST_MFA_FERNET_KEY" \
+  python -m scripts.postgres_mfa_admin --username "$USERNAME"
+```
+
+The operator must have the approved migration/administration DSN and the
+Fernet key available through the deployment secret manager. The command
+displays an authenticator provisioning URI, requires a valid live TOTP code
+before making any database change, then atomically enables MFA, replaces the
+user's recovery-code hashes, and increments the session epoch once. It prints
+the ten one-time recovery codes only after the transaction commits. Deliver
+the URI through a private enrollment channel and store recovery codes in the
+approved password manager; never capture terminal output in logs or tickets.
+If TOTP confirmation fails, no MFA state is changed. Re-enrollment invalidates
+all existing sessions and replaces the prior recovery codes.
+
 ## Provider credential names
 
 Jira: AST_JIRA_BASE_URL, AST_JIRA_EMAIL, AST_JIRA_API_TOKEN, AST_JIRA_PROJECT_KEY.
