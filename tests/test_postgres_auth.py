@@ -72,6 +72,24 @@ class PostgresAuthTests(unittest.TestCase):
         self.assertFalse(auth.consume_recovery_code(self.user_id, "one-time-a", dsn=APP_DSN))
         self.assertTrue(auth.consume_recovery_code(self.user_id, "one-time-b", dsn=APP_DSN))
 
+
+    def test_mfa_enrollment_is_atomic_and_invalidates_sessions_once(self):
+        self.assertTrue(auth.session_is_valid(self.user_id, 0, dsn=APP_DSN))
+        auth.enroll_mfa(self.user_id, "encrypted-secret",
+                        ["recovery-a", "recovery-b"], dsn=MIGRATOR_DSN)
+        self.assertFalse(auth.session_is_valid(self.user_id, 0, dsn=APP_DSN))
+        self.assertTrue(auth.session_is_valid(self.user_id, 1, dsn=APP_DSN))
+        self.assertEqual(auth.get_mfa_secret(self.user_id, dsn=APP_DSN),
+                         ("encrypted-secret", True))
+        self.assertTrue(auth.consume_recovery_code(self.user_id, "recovery-a", dsn=APP_DSN))
+        self.assertFalse(auth.consume_recovery_code(self.user_id, "recovery-a", dsn=APP_DSN))
+
+    def test_mfa_enrollment_rejects_duplicate_recovery_codes(self):
+        with self.assertRaises(ValueError):
+            auth.enroll_mfa(self.user_id, "encrypted-secret",
+                            ["same-code", "same-code"], dsn=MIGRATOR_DSN)
+        self.assertEqual(auth.get_mfa_secret(self.user_id, dsn=APP_DSN), (None, False))
+
     def test_only_active_user_memberships_are_returned(self):
         orgs = auth.list_user_organizations(self.user_id, dsn=APP_DSN)
         self.assertEqual([item["id"] for item in orgs], [self.org_id])
