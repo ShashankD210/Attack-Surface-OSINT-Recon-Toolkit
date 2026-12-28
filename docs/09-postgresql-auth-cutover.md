@@ -12,7 +12,10 @@ are single-use. Password reset, MFA-secret changes, and recovery-code rotation
 increment `users.session_epoch`, invalidating existing sessions after a
 credential-security change. Failed-login updates serialize on the identity row
 to avoid lost increments. Recovery-code consumption is a single conditional
-UPDATE; recovery-code rotation validates that the account is active.
+UPDATE; recovery-code rotation validates that the account is active and
+requires 1–10 distinct, nonblank codes. Password-reset token lifetimes are
+bounded to 1–1,440 minutes. These input checks run before opening a database
+connection, so malformed requests cannot mutate stored credentials.
 
 The new integration suite uses the restricted, non-owner `ast_app` database
 role and validates throttling, reset/session invalidation, recovery-code
