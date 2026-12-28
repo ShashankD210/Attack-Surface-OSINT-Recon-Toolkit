@@ -133,16 +133,23 @@ def create_app(config_path=None):
  def password_reset_request():
   if request.method=="POST":
    username=request.form.get("username","").strip()
-   with connect(db_path) as db:
-    row=db.execute("SELECT id,email FROM users WHERE username=? AND active=1",(username,)).fetchone()
-   if row and row["email"]:
-    try:
-     token=issue_password_reset(row["id"],db_path)
-     send_password_reset_email(row["email"],token)
-     audit("self-service","password_reset_requested","user",row["id"],path=db_path)
-    except Exception:
-     # Do not expose account existence, SMTP details, or reset tokens to the requester.
-     app.logger.warning("password reset delivery failed")
+   source=request.remote_addr or "unknown"
+   reset_identities=[
+    hashlib.sha256(("reset-account:"+username.casefold()).encode()).hexdigest(),
+    hashlib.sha256(("reset-source:"+source).encode()).hexdigest(),
+   ]
+   if not any(login_is_locked(identity,db_path) for identity in reset_identities):
+    for identity in reset_identities:record_login_failure(identity,db_path)
+    with connect(db_path) as db:
+     row=db.execute("SELECT id,email FROM users WHERE username=? AND active=1",(username,)).fetchone()
+    if row and row["email"]:
+     try:
+      token=issue_password_reset(row["id"],db_path)
+      send_password_reset_email(row["email"],token)
+      audit("self-service","password_reset_requested","user",row["id"],path=db_path)
+     except Exception:
+      # Do not expose account existence, SMTP details, or reset tokens to the requester.
+      app.logger.warning("password reset delivery failed")
    flash("If the account is eligible, a password reset link will be sent.")
    return redirect(url_for("login"))
   return render_template_string(RESET_REQUEST)
