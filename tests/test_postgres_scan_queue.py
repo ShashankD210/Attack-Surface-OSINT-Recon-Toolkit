@@ -6,7 +6,7 @@ from unittest import skipUnless
 
 from scripts.postgres_scan_queue import (
     claim_scan_job, enqueue_scan_job, finish_scan_job, heartbeat_scan_job,
-    list_scan_jobs,
+    list_scan_jobs, cancel_scan_job,
 )
 from scripts.postgres_service_identity import create_service_principal, revoke_service_principal
 from scripts.postgres_store import add_member, connect, migrate
