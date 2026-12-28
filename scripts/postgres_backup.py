@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
 import os
 import stat
 import subprocess
-import tempfile
 from pathlib import Path
 
 from psycopg.conninfo import conninfo_to_dict
@@ -41,8 +41,10 @@ def _digest(path: Path) -> str:
 def backup(dsn: str, output: str | Path) -> Path:
     env, _ = _pg_environment(dsn)
     target = Path(output).expanduser().resolve()
-    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    target.parent.chmod(stat.S_IRWXU)
+    if not target.parent.exists():
+        target.parent.mkdir(mode=0o700, parents=True)
+    if target.parent.stat().st_mode & 0o077:
+        raise PermissionError("backup directory must not be accessible by group or others")
     partial = target.with_name(target.name + ".partial")
     try:
         subprocess.run(
@@ -69,8 +71,11 @@ def verify(backup_path: str | Path) -> Path:
     sidecar = target.with_name(target.name + ".sha256")
     if not target.is_file() or not sidecar.is_file():
         raise FileNotFoundError("backup or SHA-256 sidecar is missing")
-    expected = sidecar.read_text(encoding="ascii").split()[0]
-    if not hashlib.compare_digest(_digest(target), expected):
+    fields = sidecar.read_text(encoding="ascii").split()
+    if not fields:
+        raise ValueError("backup SHA-256 sidecar is empty")
+    expected = fields[0]
+    if not hmac.compare_digest(_digest(target), expected):
         raise ValueError("backup SHA-256 verification failed")
     subprocess.run(["pg_restore", "--list", str(target)],
                    check=True, stdin=subprocess.DEVNULL,
