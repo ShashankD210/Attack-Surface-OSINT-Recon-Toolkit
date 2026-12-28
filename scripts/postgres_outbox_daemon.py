@@ -8,6 +8,7 @@ import time
 from .postgres_auth import get_user_by_id, list_user_organizations
 from .postgres_outbox_worker import run_once
 from .postgres_ticket_providers import HANDLERS, RECONCILERS
+from .runtime_secrets import get_secret
 
 LOG = logging.getLogger("ast.postgres_outbox_daemon")
 _STOP = False
@@ -44,7 +45,7 @@ def main():
     parser.add_argument("--user-id", type=int, default=int(os.environ.get("AST_WORKER_USER_ID", "0")))
     parser.add_argument("--organization-id", default=os.environ.get("AST_WORKER_ORGANIZATION_ID", ""))
     args = parser.parse_args()
-    dsn = os.environ.get("AST_DATABASE_URL", "")
+    dsn = get_secret("AST_DATABASE_URL", required=False) or ""
     if not args.user_id or not args.organization_id or not dsn.startswith(("postgresql://", "postgres://")):
         parser.error("AST_WORKER_USER_ID, AST_WORKER_ORGANIZATION_ID and AST_DATABASE_URL are required")
     signal.signal(signal.SIGTERM, _stop)
