@@ -57,7 +57,7 @@ For a release rollback, stop writers, preserve a fresh backup, redeploy the last
 
 - Replace the current tenant user identity with a dedicated non-human service-principal schema and service authentication.
 - Review/migrate any remaining report/PDF/download routes and user-administration operations outside the PostgreSQL adapter before declaring the entire Flask surface complete. SQLite remains an explicit legacy backend; do not mix SQLite persistence into PostgreSQL requests.
-- Migrate scheduler and worker execution to the dedicated service identity, including epoch-bound inventory writes.
+- Migrate scheduler and worker execution to the dedicated service identity.
 - Bind a concrete cloud secret-manager provider and IAM/workload identity in the target environment. The file-mount contract is implemented; cloud account credentials are not embedded.
 - Validate SMTP, Jira and ServiceNow credentials in isolated staging, including create/reconcile behavior, cross-tenant denial, worker restart and credential rotation.
-- Rehearse encrypted backup/restore, migration and rollback in staging. Capture RPO/RTO, backup age, restore duration and validation output. Never reverse applied migrations as an emergency shortcut.
+- Rehearse encrypted/offsite backup retention, restore, migration and rollback in staging. The CLI currently produces an unencrypted archive; store it only on encrypted storage or wrap it with the organization's approved encryption tooling. Capture RPO/RTO, backup age, restore duration and validation output.
