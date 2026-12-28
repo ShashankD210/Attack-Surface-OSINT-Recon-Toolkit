@@ -9,6 +9,7 @@ from unittest.mock import patch
 from werkzeug.security import generate_password_hash
 
 from scripts.platform_services import connect, create_user
+from scripts.platform_core import ScanHistory
 from scripts.web_platform import _validate_cookie_security, create_app
 
 
@@ -107,6 +108,21 @@ class FlaskSessionSecurityTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("asm_scans_total", response.get_data(as_text=True))
 
+
+    def test_metrics_escapes_newlines_quotes_and_backslashes_in_status_labels(self):
+        history = ScanHistory(Path(self.tempdir.name) / "scan-history.sqlite3")
+        history.start("metric-injection", "example.com", "passive", "/tmp")
+        history.finish("metric-injection", 'bad"\nasm_injected 1', asset_count=0)
+        self.app.config["WTF_CSRF_ENABLED"] = False
+        with patch("scripts.web_platform.ScanHistory", return_value=history), \
+             patch.dict(os.environ, {"AST_METRICS_TOKEN": "test-metrics-secret"}):
+            response = self.client.get(
+                "/metrics", headers={"Authorization": "Bearer test-metrics-secret"}
+            )
+        self.assertEqual(response.status_code, 200)
+        exposition = response.get_data(as_text=True)
+        self.assertNotIn("\nasm_injected 1", exposition)
+        self.assertIn(r'bad\"\nasm_injected 1', exposition)
 
     def test_password_reset_requests_do_not_increment_login_throttle(self):
         self.app.config["WTF_CSRF_ENABLED"] = False
