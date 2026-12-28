@@ -89,7 +89,7 @@ def create_app(config_path=None):
     durations.append(max(0.0,(end-start).total_seconds()))
    except (TypeError,ValueError):continue
   lines.extend(["# HELP asm_scan_duration_seconds_recent_mean Mean duration of the most recent 500 completed scans.","# TYPE asm_scan_duration_seconds_recent_mean gauge",f"asm_scan_duration_seconds_recent_mean {sum(durations)/len(durations) if durations else 0:.3f}","# HELP asm_scan_duration_seconds_recent_count Number of scans in the recent duration window.","# TYPE asm_scan_duration_seconds_recent_count gauge",f"asm_scan_duration_seconds_recent_count {len(durations)}"])
-  return app.response_class("\\n".join(lines)+"\\n",mimetype="text/plain; version=0.0.4")
+  return app.response_class("\n".join(lines)+"\n",mimetype="text/plain; version=0.0.4")
  @app.route("/login",methods=["GET","POST"])
  def login():
   if request.method=="POST":
