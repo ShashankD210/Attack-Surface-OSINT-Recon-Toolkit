@@ -36,3 +36,10 @@ enabled = false
 cron = "0 2 * * *"
 timezone = "UTC"
 targets = []
+
+[retention]
+enabled = false
+snapshots_days = 90
+logs_days = 30
+scan_history_days = 365
+snapshot_directory = "reports/snapshots"
