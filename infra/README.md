@@ -9,6 +9,10 @@ path remains the existing Compose/systemd blueprint in
 The operational rollout, restore, incident and provider-readiness gates are
 documented in [docs/18-multicloud-backup-operations.md](../docs/18-multicloud-backup-operations.md).
 
+The implementation-level OIDC federation, protected GitHub Environments, VPS
+rollback, RPO/RTO measurement, key escrow and legal-hold synchronization steps
+are in [docs/19-workload-identity-staging-recovery.md](../docs/19-workload-identity-staging-recovery.md).
+
 ## Safety contract
 
 - Run from a dedicated non-production account/project/subscription first.
