@@ -59,14 +59,16 @@ class QueueExecutorTests(unittest.TestCase):
         self, start_scan, finish_scan, finish_job
     ):
         with tempfile.TemporaryDirectory() as root:
-            process = Mock()
-            process.poll.return_value = 1
-            process.returncode = 1
-            process.communicate.return_value = ("scanner failed", None)
+            def failing_popen(command, **kwargs):
+                kwargs["stdout"].write("scanner failed\\n")
+                process = Mock()
+                process.poll.return_value = 1
+                process.returncode = 1
+                return process
             with self.assertRaises(RuntimeError):
                 execute_claimed_job(
                     "token", self.job, output_root=root,
-                    popen=lambda *a, **k: process, sleeper=lambda _: None,
+                    popen=failing_popen, sleeper=lambda _: None,
                 )
         finish_scan.assert_called_once()
         self.assertEqual(finish_scan.call_args.kwargs["status"], "failed")
