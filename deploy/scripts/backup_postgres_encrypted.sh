@@ -3,10 +3,10 @@
 set -Eeuo pipefail
 umask 077
 
-: "\${AST_DATABASE_URL:?AST_DATABASE_URL must be supplied by the secret manager}"
-: "\${AST_BACKUP_AGE_RECIPIENT:?AST_BACKUP_AGE_RECIPIENT must be configured}"
-AST_BACKUP_DIR="\${AST_BACKUP_DIR:-/var/backups/ast/postgres}"
-AST_BACKUP_RETENTION_DAYS="\${AST_BACKUP_RETENTION_DAYS:-30}"
+: "${AST_DATABASE_URL:?AST_DATABASE_URL must be supplied by the secret manager}"
+: "${AST_BACKUP_AGE_RECIPIENT:?AST_BACKUP_AGE_RECIPIENT must be configured}"
+AST_BACKUP_DIR="${AST_BACKUP_DIR:-/var/backups/ast/postgres}"
+AST_BACKUP_RETENTION_DAYS="${AST_BACKUP_RETENTION_DAYS:-30}"
 
 if [[ ! "$AST_BACKUP_RETENTION_DAYS" =~ ^[0-9]+$ ]] ||
    (( AST_BACKUP_RETENTION_DAYS < 7 || AST_BACKUP_RETENTION_DAYS > 3650 )); then
