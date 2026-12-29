@@ -83,7 +83,8 @@ class QueueExecutorTests(unittest.TestCase):
                    return_value={"id": "s", "asset_count": 0}), \
              patch("scripts.postgres_scan_queue_worker.sync_service_scan_work_items",
                    return_value={}), \
-             patch("scripts.postgres_scan_queue_worker.finish_scan_job", return_value="completed"):
+             patch("scripts.postgres_scan_queue_worker.finish_scan_job", return_value="completed"), \
+             patch("scripts.postgres_scan_queue_worker.heartbeat_scan_job"):
             def fake_popen(command, **kwargs):
                 self.assertIn("--include-active", command)
                 out = Path(command[command.index("--out") + 1])
