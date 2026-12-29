@@ -40,5 +40,27 @@ class PipelineSafetyTests(unittest.TestCase):
         self.assertNotIn("email_pattern_generator.py", passive_names)
 
 
+
+class PipelineExecutionSafetyTests(unittest.TestCase):
+    def test_stage_timeout_validation(self):
+        self.assertEqual(pipeline.positive_timeout("120"), 120)
+        for value in ("0", "-1", "3601", "not-a-number"):
+            with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
+                pipeline.positive_timeout(value)
+
+    def test_run_passes_timeout_to_child_process(self):
+        with patch.object(pipeline.subprocess, "run") as child:
+            pipeline.run(["python", "-c", "pass"], "unit-test", "scan-1",
+                         "example.com", timeout=17)
+        self.assertEqual(child.call_args.kwargs["timeout"], 17)
+
+    def test_run_propagates_timeout_for_caller_to_mark_stage_failed(self):
+        with patch.object(pipeline.subprocess, "run",
+                          side_effect=subprocess.TimeoutExpired(["python"], 5)):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                pipeline.run(["python"], "unit-test", "scan-1",
+                             "example.com", timeout=5)
+
+
 if __name__ == "__main__":
     unittest.main()
