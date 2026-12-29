@@ -50,7 +50,7 @@ class QueueMetricsTests(unittest.TestCase):
         }[name]
         with tempfile.TemporaryDirectory() as root:
             output = Path(root) / "queue.prom"
-            output.write_text('ast_scan_queue_jobs{status="queued"} 12\\n', encoding="utf-8")
+            output.write_text('ast_scan_queue_jobs{status="queued"} 12\n', encoding="utf-8")
             with contextlib.redirect_stderr(io.StringIO()):
                 result = main(["--output", str(output)])
             self.assertEqual(result, 1)
@@ -58,7 +58,7 @@ class QueueMetricsTests(unittest.TestCase):
             self.assertIn("ast_scan_queue_metrics_exporter_success 0", snapshot)
             self.assertNotIn("ast_scan_queue_jobs", snapshot)
 
-    @patch("scripts.postgres_scan_queue_metrics.render_metrics", return_value="ast_scan_queue_jobs 2\\n")
+    @patch("scripts.postgres_scan_queue_metrics.render_metrics", return_value="ast_scan_queue_jobs 2\n")
     @patch("scripts.postgres_scan_queue_metrics.get_secret")
     def test_successful_collection_marks_snapshot_fresh(self, secret, render):
         secret.side_effect = lambda name, required=False: {
