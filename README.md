@@ -163,3 +163,8 @@ restore rehearsal. CI does not validate live SMTP/Jira/ServiceNow credentials,
 cloud IAM, offsite retention, key escrow, production data migration, staging
 cross-tenant denial, or measured RPO/RTO. Complete those gates in the target
 environment before production cutover.
+
+
+## Multi-platform staging deployments
+
+Deployment and acceptance blueprints for AWS, Azure, Google Cloud and VPS environments are documented in [`docs/17-multi-platform-staging.md`](docs/17-multi-platform-staging.md). The manual platform-selectable acceptance workflow requires a protected `staging-aws`, `staging-azure`, `staging-gcp` or `staging-vps` GitHub Environment and runs a bounded GET-only probe; it does not provision cloud resources.
