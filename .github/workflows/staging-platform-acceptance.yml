@@ -1,0 +1,57 @@
+name: Multi-platform staging acceptance
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Hosting platform where the isolated staging environment runs
+        required: true
+        type: choice
+        options:
+          - aws
+          - azure
+          - gcp
+          - vps
+      staging_url:
+        description: HTTPS base URL of the isolated staging deployment
+        required: true
+        type: string
+      confirm_staging:
+        description: Confirm this is an isolated staging target, not production
+        required: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-acceptance-${{ inputs.platform }}
+  cancel-in-progress: false
+
+jobs:
+  read-only-smoke:
+    name: "${{ inputs.platform }} staging smoke probe"
+    runs-on: ubuntu-latest
+    environment: staging-${{ inputs.platform }}
+    timeout-minutes: 10
+    steps:
+      - name: Require explicit staging confirmation
+        env:
+          CONFIRM_STAGING: ${{ inputs.confirm_staging }}
+        run: |
+          test "$CONFIRM_STAGING" = "true" || {
+            echo "::error::Explicit staging confirmation is required."
+            exit 1
+          }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@bb5e5575e12eb054fcabfc659449102a2e4d0c9d # pinned commit
+        with:
+          python-version: "3.12"
+      - name: Run bounded GET-only acceptance probe
+        env:
+          AST_STAGING_BASE_URL: ${{ inputs.staging_url }}
+          STAGING_PLATFORM: ${{ inputs.platform }}
+        run: |
+          echo "Running read-only acceptance against the selected hosting platform."
+          python -m scripts.staging_acceptance_probe "$AST_STAGING_BASE_URL" \
+            --confirm-staging --requests 40 --concurrency 4 --timeout 5
