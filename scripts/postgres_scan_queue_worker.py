@@ -67,6 +67,12 @@ def execute_claimed_job(token, job, *, output_root, config_path=None,
     started = clock()
     next_heartbeat = started + max(5, lease_seconds // 3)
     env = os.environ.copy()
+    # Scanner subprocesses do not need the worker's database/service credentials.
+    for secret_name in (
+        "AST_DATABASE_URL", "AST_DATABASE_MIGRATOR_URL",
+        "AST_SCAN_WORKER_TOKEN", "AST_SCHEDULER_TOKEN", "AST_SECRETS_DIR",
+    ):
+        env.pop(secret_name, None)
     env["AST_SCAN_QUEUE_WORKER"] = "1"
     env["AST_WEB_BACKEND"] = "sqlite"
     # The pipeline's legacy backend guard sees only this private local path.
@@ -133,7 +139,13 @@ def execute_claimed_job(token, job, *, output_root, config_path=None,
             token, job_id, lease_token, lease_seconds=lease_seconds, dsn=dsn,
         )
         snapshot = save_service_scan_inventory(token, scan_id, inventory, dsn=dsn)
+        heartbeat_scan_job(
+            token, job_id, lease_token, lease_seconds=lease_seconds, dsn=dsn,
+        )
         remediation = sync_service_scan_work_items(token, scan_id, inventory, dsn=dsn)
+        heartbeat_scan_job(
+            token, job_id, lease_token, lease_seconds=lease_seconds, dsn=dsn,
+        )
         finish_service_scan(
             token, scan_id, status="completed", asset_count=snapshot["asset_count"],
             risk_summary=inventory.get("risk_summary", {}), dsn=dsn,
