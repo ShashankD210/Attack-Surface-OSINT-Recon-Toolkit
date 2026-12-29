@@ -20,7 +20,7 @@ dependencies = [
     "gunicorn>=22.0,<24",
     "weasyprint>=62.0",
     "pyotp>=2.9,<3",
-    "cryptography>=42,<47",
+    "cryptography>=50.0.0,<51",
     "psycopg[binary]>=3.2,<4",
 ]
 
