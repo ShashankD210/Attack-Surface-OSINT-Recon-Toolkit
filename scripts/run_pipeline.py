@@ -21,6 +21,15 @@ ACTIVE_TOOLS=[
 ("security_headers_check.py",["https://{domain}","--json","{out}/data/headers.json"]),
 ("robots_sitemap_recon.py",["https://{domain}","--json","{out}/data/robots_sitemap.json"]),
 ("subdomain_takeover_check.py",["{out}/data/subdomains.txt","--json","{out}/data/takeover.json"])]
+def positive_timeout(value):
+    try:
+        seconds = int(value)
+    except (TypeError, ValueError) as exc:
+        raise argparse.ArgumentTypeError("stage timeout must be an integer number of seconds") from exc
+    if seconds < 1 or seconds > 3600:
+        raise argparse.ArgumentTypeError("stage timeout must be between 1 and 3600 seconds")
+    return seconds
+
 def validate_domain(value):
     value=value.strip().rstrip(".").lower()
     if not value or len(value)>253 or value.startswith("-"): raise argparse.ArgumentTypeError("provide a valid DNS hostname, e.g. example.com")
@@ -30,9 +39,20 @@ def validate_domain(value):
     if len(labels)<2 or any(not x or len(x)>63 or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?",x) for x in labels):
         raise argparse.ArgumentTypeError("provide a valid DNS hostname, e.g. example.com")
     return value
-def run(cmd,stage,scan_id,target):
+def resolve_output_directory(base,scan_id,isolate=False):
+    out=Path(base).expanduser()
+    if not out.is_absolute():
+        out=ROOT/out
+    out=out.resolve()
+    return (out/scan_id).resolve() if isolate else out
+
+def run(cmd,stage,scan_id,target,timeout=900):
     logger.info("stage_started",extra={"scan_id":scan_id,"target":target,"stage":stage,"status":"started"})
-    subprocess.run(cmd,cwd=str(ROOT),check=True)
+    try:
+        subprocess.run(cmd,cwd=str(ROOT),check=True,timeout=timeout)
+    except subprocess.TimeoutExpired:
+        logger.error("stage_timed_out",extra={"scan_id":scan_id,"target":target,"stage":stage,"status":"timed_out","error":f"stage exceeded {timeout} seconds"})
+        raise
     logger.info("stage_completed",extra={"scan_id":scan_id,"target":target,"stage":stage,"status":"completed"})
 def write_inventory_csv(inventory,path):
     fields=["type","value","source","sources","risk_score","confidence","assessment","confirmed_vulnerability","risk_reasons"]
@@ -45,6 +65,10 @@ def main():
     p.add_argument("domain",type=validate_domain); p.add_argument("--out"); p.add_argument("--skip",nargs="*",default=[])
     p.add_argument("--venv",default="scripts/venv"); p.add_argument("--no-pdf",action="store_true")
     p.add_argument("--include-active",action="store_true"); p.add_argument("--config")
+    p.add_argument("--stage-timeout-seconds",type=positive_timeout,default=900,
+                   help="maximum duration for each scanner/report subprocess (1-3600 seconds)")
+    p.add_argument("--isolate-output",action="store_true",
+                   help="write this run's artifacts beneath a unique scan-ID subdirectory")
     args=p.parse_args()
     config=load_config(args.config)
     try:
@@ -53,10 +77,15 @@ def main():
         )
     except RuntimeError as exc:
         p.error(str(exc))
-    out=Path(args.out or config.get("output",{}).get("directory","reports")).expanduser()
-    if not out.is_absolute(): out=ROOT/out
-    out=out.resolve(); configure_logging(config,out)
-    scan_id=uuid.uuid4().hex; mode="active_opt_in" if args.include_active else "passive"
+    scan_id=uuid.uuid4().hex
+    out=resolve_output_directory(
+        args.out or config.get("output",{}).get("directory","reports"),
+        scan_id,args.isolate_output
+    )
+    if args.isolate_output:
+        config.setdefault("output",{})["log_file"]=str(out/"toolkit.jsonl")
+    configure_logging(config,out)
+    mode="active_opt_in" if args.include_active else "passive"
     history=ScanHistory(config.get("output",{}).get("history_database","reports/scan-history.sqlite3"))
     history.start(scan_id,args.domain,mode,out)
     logger.info("scan_started",extra={"scan_id":scan_id,"target":args.domain,"status":mode})
@@ -71,12 +100,12 @@ def main():
         if filename in set(args.skip):
             logger.info("stage_skipped",extra={"scan_id":scan_id,"target":args.domain,"stage":filename}); continue
         cmd=[str(py),str(ROOT/"scripts"/filename)]+[v.format(domain=args.domain,out=str(out)) for v in template]
-        try: run(cmd,filename,scan_id,args.domain)
-        except subprocess.CalledProcessError as exc:
+        try: run(cmd,filename,scan_id,args.domain,args.stage_timeout_seconds)
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
             failures.append(filename); logger.error("stage_failed",extra={"scan_id":scan_id,"target":args.domain,"stage":filename,"status":"failed","error":str(exc)})
     prefix=reports_dir/"inventory"; inventory_path=Path(str(prefix)+".json")
     try:
-        run([str(py),str(ROOT/"scripts/merge_inventory.py"),str(out)+os.sep,"--out",str(prefix)],"merge_inventory",scan_id,args.domain)
+        run([str(py),str(ROOT/"scripts/merge_inventory.py"),str(out)+os.sep,"--out",str(prefix)],"merge_inventory",scan_id,args.domain,args.stage_timeout_seconds)
         inventory=json.loads(inventory_path.read_text(encoding="utf-8")); inventory["target"]=args.domain
         inventory=enrich_inventory(inventory,config)
         inventory["scan_id"]=scan_id
@@ -98,13 +127,13 @@ def main():
         sync_result=sync_work_items(inventory,db_path)
         logger.info("remediation_sync",extra={"scan_id":scan_id,"target":args.domain,"stage":"work_items","status":"completed","error":json.dumps(sync_result)})
         write_inventory_csv(inventory,Path(str(prefix)+".csv"))
-        run([str(py),str(ROOT/"scripts/generate_dashboard.py"),str(inventory_path),"--out",str(reports_dir/"report.html")],"dashboard",scan_id,args.domain)
-        run([str(py),str(ROOT/"scripts/export_reports.py"),str(inventory_path),"--out-dir",str(reports_dir)],"report_exports",scan_id,args.domain)
-    except (subprocess.CalledProcessError,OSError,ValueError) as exc:
+        run([str(py),str(ROOT/"scripts/generate_dashboard.py"),str(inventory_path),"--out",str(reports_dir/"report.html")],"dashboard",scan_id,args.domain,args.stage_timeout_seconds)
+        run([str(py),str(ROOT/"scripts/export_reports.py"),str(inventory_path),"--out-dir",str(reports_dir)],"report_exports",scan_id,args.domain,args.stage_timeout_seconds)
+    except (subprocess.CalledProcessError,subprocess.TimeoutExpired,OSError,ValueError) as exc:
         history.finish(scan_id,"failed",error=str(exc)); logger.exception("report_generation_failed",extra={"scan_id":scan_id,"target":args.domain}); return 1
     if not args.no_pdf:
-        try: run([str(py),str(ROOT/"scripts/generate_single_pdf.py"),str(out),"--out",str(reports_dir/"report.pdf")],"pdf_report",scan_id,args.domain)
-        except subprocess.CalledProcessError as exc:
+        try: run([str(py),str(ROOT/"scripts/generate_single_pdf.py"),str(out),"--out",str(reports_dir/"report.pdf")],"pdf_report",scan_id,args.domain,args.stage_timeout_seconds)
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
             failures.append("generate_single_pdf.py"); logger.error("pdf_generation_failed",extra={"scan_id":scan_id,"target":args.domain,"error":str(exc)})
     status="partial" if failures else "completed"
     history.finish(scan_id,status,inventory.get("asset_count",0),inventory.get("risk_summary",{}))

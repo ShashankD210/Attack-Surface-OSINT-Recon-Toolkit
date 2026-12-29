@@ -1,6 +1,9 @@
 import argparse
 import importlib.util
 import unittest
+import subprocess
+import tempfile
+from unittest.mock import patch
 from pathlib import Path
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "scripts" / "run_pipeline.py"
@@ -38,6 +41,38 @@ class PipelineSafetyTests(unittest.TestCase):
         self.assertTrue(passive_names.isdisjoint(active_names))
         self.assertIn("dns_zone_transfer_check.py", active_names)
         self.assertNotIn("email_pattern_generator.py", passive_names)
+
+
+
+class PipelineExecutionSafetyTests(unittest.TestCase):
+    def test_stage_timeout_validation(self):
+        self.assertEqual(pipeline.positive_timeout("120"), 120)
+        for value in ("0", "-1", "3601", "not-a-number"):
+            with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
+                pipeline.positive_timeout(value)
+
+
+    def test_isolated_output_uses_unique_scan_subdirectory(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            base = Path(temp_dir)
+            isolated = pipeline.resolve_output_directory(base, "scan-123", True)
+            shared = pipeline.resolve_output_directory(base, "scan-123", False)
+        self.assertEqual(isolated.name, "scan-123")
+        self.assertEqual(isolated.parent, base.resolve())
+        self.assertEqual(shared, base.resolve())
+
+    def test_run_passes_timeout_to_child_process(self):
+        with patch.object(pipeline.subprocess, "run") as child:
+            pipeline.run(["python", "-c", "pass"], "unit-test", "scan-1",
+                         "example.com", timeout=17)
+        self.assertEqual(child.call_args.kwargs["timeout"], 17)
+
+    def test_run_propagates_timeout_for_caller_to_mark_stage_failed(self):
+        with patch.object(pipeline.subprocess, "run",
+                          side_effect=subprocess.TimeoutExpired(["python"], 5)):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                pipeline.run(["python"], "unit-test", "scan-1",
+                             "example.com", timeout=5)
 
 
 if __name__ == "__main__":
