@@ -104,6 +104,9 @@ def execute_claimed_job(token, job, *, output_root, config_path=None,
                 )
                 next_heartbeat = now + max(5, lease_seconds // 3)
             sleeper(1)
+        if clock() - started > max_job_seconds:
+            _terminate(process)
+            raise TimeoutError(f"scan job exceeded {max_job_seconds} seconds")
         process.wait(timeout=10)
         log_stream.flush()
         log_stream.close()
