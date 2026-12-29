@@ -8,6 +8,8 @@ legacy Flask/SQLite call sites are not switched automatically by this module.
 from __future__ import annotations
 
 import json
+import hashlib
+import math
 from datetime import date
 from uuid import uuid4
 
@@ -40,6 +42,66 @@ def _validate_status_filter(status):
     if status is not None and (not isinstance(status, str) or status not in STATUSES):
         raise ValueError("invalid status")
     return status
+
+
+
+def sync_inventory_work_items(user_id, organization_id, inventory, *, session_epoch, dsn=None):
+    """Idempotently create/refresh tenant-owned remediation items from a scan inventory."""
+    if not isinstance(inventory, dict) or not isinstance(inventory.get("assets", []), list):
+        raise ValueError("inventory must be an object containing an assets list")
+    target = normalize_target(inventory.get("target"))
+    created = refreshed = 0
+    with authenticated_tenant_connection(
+        user_id, session_epoch, organization_id, dsn
+    ) as (db, _, membership):
+        if membership["role"] not in {"admin", "analyst"}:
+            raise PermissionError("organization analyst or admin role required")
+        authorize_target(db, organization_id, target)
+        for asset in inventory.get("assets", []):
+            if not isinstance(asset, dict):
+                raise ValueError("each inventory asset must be an object")
+            asset_type = str(asset.get("type", "unknown")).strip()
+            asset_value = str(asset.get("value", "")).strip()
+            if not asset_type or len(asset_type) > 100 or not asset_value or len(asset_value) > 2048:
+                raise ValueError("inventory asset type and value must be nonblank and bounded")
+            try:
+                score = int(asset.get("risk_score", 0))
+                confidence = float(asset.get("confidence", 0))
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError("asset risk_score and confidence must be numeric") from exc
+            if isinstance(asset.get("risk_score", 0), bool) or not 0 <= score <= 100:
+                raise ValueError("asset risk_score must be between 0 and 100")
+            if not math.isfinite(confidence) or not 0 <= confidence <= 1:
+                raise ValueError("asset confidence must be between 0 and 1")
+            if score < 40:
+                continue
+            assessment = str(asset.get("assessment", "needs_review"))[:120]
+            asset_key = hashlib.sha256(
+                f"{target}|{asset_type}|{asset_value.lower()}".encode("utf-8")
+            ).hexdigest()
+            inserted = db.execute(
+                """INSERT INTO work_items
+                   (organization_id,asset_key,target,asset_type,asset_value,risk_score,
+                    confidence,assessment,status,first_seen,last_seen,updated_at)
+                   VALUES(%s,%s,%s,%s,%s,%s,%s,%s,'new',now(),now(),now())
+                   ON CONFLICT(organization_id,asset_key) DO NOTHING
+                   RETURNING id""",
+                (str(organization_id), asset_key, target, asset_type, asset_value,
+                 score, confidence, assessment),
+            ).fetchone()
+            if inserted:
+                created += 1
+            else:
+                db.execute(
+                    """UPDATE work_items SET risk_score=%s,confidence=%s,assessment=%s,
+                         last_seen=now(),updated_at=now()
+                       WHERE organization_id=%s AND asset_key=%s""",
+                    (score, confidence, assessment, str(organization_id), asset_key),
+                )
+                refreshed += 1
+        _audit(db, user_id, "inventory_synced", "scan", inventory.get("scan_id"),
+               {"target": target, "created": created, "refreshed": refreshed})
+    return {"created": created, "refreshed": refreshed}
 
 
 def list_work_items(user_id, organization_id, *, session_epoch, limit=200, status=None, dsn=None):
