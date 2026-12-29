@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - "infra/**"
+      - "tests/infra/**"
       - ".github/workflows/infra-validation.yml"
   push:
     branches: [main]
     paths:
       - "infra/**"
+      - "tests/infra/**"
       - ".github/workflows/infra-validation.yml"
   workflow_dispatch:
 
@@ -16,6 +18,15 @@ permissions:
   contents: read
 
 jobs:
+  policy-regression:
+    name: Backup baseline security policy regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run baseline security regression tests
+        run: python -m unittest discover -s tests/infra -v
+
   terraform:
     name: Terraform format and validate (${{ matrix.root }})
     runs-on: ubuntu-latest
