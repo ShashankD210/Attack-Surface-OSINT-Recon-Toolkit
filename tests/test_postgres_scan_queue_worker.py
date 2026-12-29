@@ -114,5 +114,29 @@ class QueueExecutorTests(unittest.TestCase):
             )
 
 
+    @patch("scripts.postgres_scan_queue_worker._terminate")
+    @patch("scripts.postgres_scan_queue_worker.finish_scan_job", side_effect=PermissionError("lease cancelled"))
+    @patch("scripts.postgres_scan_queue_worker.finish_service_scan")
+    @patch("scripts.postgres_scan_queue_worker.start_service_scan", return_value="scan-cancelled")
+    @patch("scripts.postgres_scan_queue_worker.heartbeat_scan_job", side_effect=PermissionError("lease cancelled"))
+    def test_lost_or_cancelled_lease_terminates_running_scanner(
+        self, heartbeat, start_scan, finish_scan, finish_job, terminate
+    ):
+        process = Mock()
+        process.poll.return_value = None
+        with tempfile.TemporaryDirectory() as root, \\
+             self.assertRaises(PermissionError):
+            execute_claimed_job(
+                "token", self.job, output_root=root,
+                popen=lambda *args, **kwargs: process,
+                lease_seconds=15, clock=Mock(side_effect=[0, 10]),
+                sleeper=lambda _: None,
+            )
+        heartbeat.assert_called_once()
+        terminate.assert_called_once_with(process)
+        finish_scan.assert_called_once()
+        finish_job.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
