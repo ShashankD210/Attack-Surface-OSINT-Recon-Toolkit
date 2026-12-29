@@ -166,7 +166,7 @@ jobs:
           sudo apt-get install -y postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get update
-          sudo apt-get install -y postgresql-client-16
+          sudo apt-get install -y postgresql-client-16 age
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
       - name: Rehearse PostgreSQL backup and restore on disposable CI database
         env:
@@ -183,3 +183,25 @@ jobs:
             python -m scripts.postgres_backup restore --backup "$RUNNER_TEMP/ast-backups/ast_test.dump" \
             --confirm-target ast_restore_test --allow-destructive-restore
           test "$(psql -h localhost -U postgres -d ast_restore_test -Atc 'SELECT count(*) FROM schema_migrations')" -gt 0
+
+      - name: Rehearse age-encrypted PostgreSQL backup and restore
+        env:
+          AST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ast_test
+          PGPASSWORD: postgres
+        run: |
+          install -d -m 0700 "$RUNNER_TEMP/ast-encrypted-backups"
+          age-keygen -o "$RUNNER_TEMP/ast-age-identity"
+          chmod 0600 "$RUNNER_TEMP/ast-age-identity"
+          export AST_BACKUP_AGE_RECIPIENT="$(age-keygen -y "$RUNNER_TEMP/ast-age-identity")"
+          export AST_BACKUP_AGE_IDENTITY_FILE="$RUNNER_TEMP/ast-age-identity"
+          python -m scripts.postgres_encrypted_backup backup \
+            --output "$RUNNER_TEMP/ast-encrypted-backups/ast_test.dump.age"
+          test -s "$RUNNER_TEMP/ast-encrypted-backups/ast_test.dump.age"
+          python -m scripts.postgres_encrypted_backup verify \
+            --backup "$RUNNER_TEMP/ast-encrypted-backups/ast_test.dump.age"
+          createdb -h localhost -U postgres ast_encrypted_restore_test
+          AST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/ast_encrypted_restore_test \
+            python -m scripts.postgres_encrypted_backup restore \
+            --backup "$RUNNER_TEMP/ast-encrypted-backups/ast_test.dump.age" \
+            --confirm-target ast_encrypted_restore_test --allow-destructive-restore
+          test "$(psql -h localhost -U postgres -d ast_encrypted_restore_test -Atc 'SELECT count(*) FROM schema_migrations')" -gt 0
