@@ -69,7 +69,11 @@ test is not a substitute for these staging checks.
 ## 3. Encrypted PostgreSQL backups
 
 Install PostgreSQL client tools and the `age` utility on the backup host.
-Create a dedicated `ast-backup` account and a root-owned
+Create a dedicated `ast-backup` account and virtual environment at
+`/opt/ast/venv` (or set `AST_PYTHON` to the approved interpreter). Ensure the
+account can read the installed application but can write only to the backup
+directory. Create `/var/backups/ast/postgres` owned by `ast-backup:ast-backup`
+with mode `0700`. Create a root-owned
 `/etc/ast/backup.env` (mode `0600`) containing:
 
 ```sh
@@ -90,6 +94,8 @@ Install the backup script and timer:
 ```sh
 sudo install -m 0644 deploy/systemd/ast-postgres-backup.service /etc/systemd/system/ast-postgres-backup.service
 sudo install -m 0644 deploy/systemd/ast-postgres-backup.timer /etc/systemd/system/ast-postgres-backup.timer
+sudo chown -R ast-backup:ast-backup /var/backups/ast/postgres
+sudo chmod 0700 /var/backups/ast/postgres
 sudo systemctl daemon-reload
 sudo systemctl enable --now ast-postgres-backup.timer
 sudo systemctl start ast-postgres-backup.service
@@ -159,7 +165,10 @@ dead-letter count. It does not expose target names, job IDs or organization
 identifiers. Install the node_exporter textfile collector and configure its
 collector directory as `/var/lib/node_exporter/textfile_collector`.
 
-For each tenant, install and enable the metrics timer:
+Ensure the textfile collector directory is writable by the metrics service
+account and readable by node_exporter (use a dedicated shared group or ACL;
+do not make the directory world-writable). For each tenant, install and enable
+the metrics timer:
 
 ```sh
 sudo install -m 0644 deploy/systemd/ast-scan-queue-metrics@.service /etc/systemd/system/ast-scan-queue-metrics@.service
