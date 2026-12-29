@@ -122,10 +122,9 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     token = get_secret("AST_SCAN_WORKER_TOKEN", required=False) or ""
     dsn = get_secret("AST_DATABASE_URL", required=False) or ""
-    if not token or not dsn.startswith(("postgresql://", "postgres://")):
-        parser.error("AST_SCAN_WORKER_TOKEN and AST_DATABASE_URL are required")
-
     try:
+        if not token or not dsn.startswith(("postgresql://", "postgres://")):
+            raise ValueError("AST_SCAN_WORKER_TOKEN and AST_DATABASE_URL are required")
         payload = _success_payload(render_metrics(token, dsn=dsn))
     except Exception:
         if args.output:
