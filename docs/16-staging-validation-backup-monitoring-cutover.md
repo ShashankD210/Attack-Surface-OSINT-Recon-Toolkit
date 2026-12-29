@@ -107,8 +107,9 @@ The scheduled wrapper calls the repository's existing
 custom-format dump with age before publishing the final archive and SHA-256
 sidecar. Plaintext staging files are created in a private temporary directory
 and removed on exit. Completed encrypted archives older than the configured
-retention period are pruned. Copy encrypted archives to an independent off-host location with
-object-lock/immutability where available using the existing
+retention period are pruned. After verifying each local archive and checksum sidecar, copy encrypted
+archives to an independent off-host location with object-lock/immutability
+where available using the existing
 `scripts.postgres_offsite_backup` module and a configured rclone remote. It
 uploads only `.age` archives and checksum sidecars, uses immutable remote copy
 semantics, and downloads/verifies the remote copy. A local backup alone does
@@ -187,13 +188,13 @@ ast_scan_queue_jobs{status="dead"} > 0
 node_systemd_unit_state{name="ast-tenant-scan-worker@tenant-a.service",state="failed"} == 1
 ```
 
-Enable node_exporter\'s systemd collector (or an equivalent host agent) for the
+Enable node_exporter's systemd collector (or an equivalent host agent) for the
 systemd alert above. Also monitor restart counts and worker uptime from the
 host supervisor.
-Also monitor worker process restarts, scan duration, disk usage, database
+Monitor worker process restarts, scan duration, disk usage, database
 connection saturation and redacted failure logs. Alert on a sustained queue
-age threshold, any unexpected dead-letter growth, repeated lease loss and
-worker restart loops. Metrics are per tenant; do not aggregate across tenants
+age threshold, unexpected dead-letter growth, repeated lease loss and worker
+restart loops. Metrics are per tenant; do not aggregate across tenants
 unless the monitoring system's access controls explicitly permit it.
 
 ## 6. MFA, throttling and ticket integration release checks
