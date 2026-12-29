@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from .postgres_service_identity import authenticate_service_principal
 from .postgres_services import start_scan, finish_scan, list_scans
+from .postgres_store import authenticated_tenant_connection
+from .postgres_inventory import save_inventory_snapshot
 
 
 def _identity(token: str, dsn=None):
@@ -30,6 +32,28 @@ def start_service_scan(token: str, target: str, mode: str = "passive",
         output_dir,
         dsn,
         session_epoch=identity["session_epoch"],
+    )
+
+
+def save_service_scan_inventory(token: str, scan_id: str, inventory: dict, *, dsn=None):
+    """Persist an immutable inventory snapshot for a running scan in the principal's tenant."""
+    identity = _identity(token, dsn)
+    with authenticated_tenant_connection(
+        identity["user_id"], identity["session_epoch"],
+        identity["organization_id"], dsn
+    ) as (db, _, membership):
+        if membership["role"] not in {"admin", "analyst"}:
+            raise PermissionError("organization analyst or admin role required")
+        scan = db.execute(
+            "SELECT target FROM scans WHERE scan_id=%s AND status='running'",
+            (str(scan_id),),
+        ).fetchone()
+        if scan is None:
+            raise LookupError("running scan not found")
+        target = scan["target"]
+    return save_inventory_snapshot(
+        identity["user_id"], identity["organization_id"], target, inventory,
+        scan_id=str(scan_id), dsn=dsn, session_epoch=identity["session_epoch"],
     )
 
 
