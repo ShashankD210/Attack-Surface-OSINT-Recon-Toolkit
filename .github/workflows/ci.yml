@@ -26,6 +26,10 @@ jobs:
         run: python -m pip install -r scripts/requirements.txt
       - name: Unit tests and syntax checks
         run: make test
+      - name: Validate operational shell scripts
+        run: |
+          bash -n deploy/scripts/backup_postgres_encrypted.sh
+          bash -n deploy/scripts/prune_tenant_worker_artifacts.sh
       - name: Validate Compose configuration
         if: matrix.python-version == '3.11'
         run: docker compose config --quiet
