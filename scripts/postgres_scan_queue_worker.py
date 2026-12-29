@@ -70,7 +70,7 @@ def execute_claimed_job(token, job, *, output_root, config_path=None,
     # Scanner subprocesses do not need the worker's database/service credentials.
     for secret_name in (
         "AST_DATABASE_URL", "AST_DATABASE_MIGRATOR_URL",
-        "AST_SCAN_WORKER_TOKEN", "AST_SCHEDULER_TOKEN", "AST_SECRETS_DIR",
+        "AST_SCAN_WORKER_TOKEN", "AST_SCHEDULER_TOKEN", "AST_CREDENTIALS_DIR",
     ):
         env.pop(secret_name, None)
     env["AST_SCAN_QUEUE_WORKER"] = "1"
