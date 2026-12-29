@@ -124,7 +124,7 @@ class QueueExecutorTests(unittest.TestCase):
     ):
         process = Mock()
         process.poll.return_value = None
-        with tempfile.TemporaryDirectory() as root, \\
+        with tempfile.TemporaryDirectory() as root, \
              self.assertRaises(PermissionError):
             execute_claimed_job(
                 "token", self.job, output_root=root,
