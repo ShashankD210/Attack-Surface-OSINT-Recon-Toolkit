@@ -30,13 +30,13 @@ if [[ "$(dirname -- "$root")" != "$base" ]]; then
   exit 2
 fi
 
-find -P "$root" -mindepth 1 -maxdepth 1 -type d -name '*-attempt-*' \\
+find -P "$root" -mindepth 1 -maxdepth 1 -type d -name '*-attempt-*' \
   -mtime "+$AST_ARTIFACT_RETENTION_DAYS" -print0 |
 while IFS= read -r -d '' candidate; do
   if [[ "$mode" == "--apply" ]]; then
     rm -rf --one-file-system -- "$candidate"
-    printf 'pruned %s\\n' "$candidate"
+    printf 'pruned %s\n' "$candidate"
   else
-    printf 'would prune %s\\n' "$candidate"
+    printf 'would prune %s\n' "$candidate"
   fi
 done
