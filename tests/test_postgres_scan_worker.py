@@ -7,7 +7,8 @@ from unittest import skipUnless
 from scripts.postgres_scan_worker import (
     finish_service_scan, list_service_scans, start_service_scan, sync_service_scan_work_items, save_service_scan_inventory,
 )
-from scripts.postgres_service_identity import create_service_principal, revoke_service_principal
+from scripts.postgres_service_identity import create_service_principal, revoke_service_principal, authenticate_service_principal
+from scripts.postgres_services import list_work_items, update_work_item
 from scripts.postgres_store import add_member, connect, migrate
 from scripts.postgres_inventory import list_inventory_snapshots
 
@@ -113,10 +114,25 @@ class PostgresScanWorkerTests(unittest.TestCase):
             sync_service_scan_work_items(token, scan_id, inventory, dsn=APP_DSN),
             {"created": 1, "refreshed": 0},
         )
+        identity = authenticate_service_principal(token, APP_DSN)
+        items = list_work_items(
+            identity["user_id"], self.org,
+            session_epoch=identity["session_epoch"], dsn=APP_DSN,
+        )
+        update_work_item(
+            identity["user_id"], self.org, items[0]["id"],
+            session_epoch=identity["session_epoch"], status="in_progress",
+            dsn=APP_DSN,
+        )
         self.assertEqual(
             sync_service_scan_work_items(token, scan_id, inventory, dsn=APP_DSN),
             {"created": 0, "refreshed": 1},
         )
+        refreshed = list_work_items(
+            identity["user_id"], self.org,
+            session_epoch=identity["session_epoch"], dsn=APP_DSN,
+        )
+        self.assertEqual(refreshed[0]["status"], "in_progress")
 
     def test_worker_rejects_invalid_work_item_values(self):
         scan_id = start_service_scan(
