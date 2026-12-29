@@ -43,7 +43,7 @@ runtime behavior.
 4. **Migrate scan history and retention:** add tenant-aware PostgreSQL retention
    operations with bounded batches, audit records, dry-run default and
    per-organization retention policy. Preserve legal/incident holds.
-5. **Migrate pipeline writes:** integrate the `postgres_scan_worker` lifecycle with the durable `postgres_scan_queue` and explicit per-job output isolation and explicit per-job output isolation. Only after the subprocess pipeline writes inventory/remediation data through tenant-aware PostgreSQL services should PostgreSQL scheduler execution be enabled. Keep offline runs isolated in SQLite only when they cannot access shared production data.
+5. **Migrate pipeline writes:** integrate the `postgres_scan_worker` lifecycle with the durable `postgres_scan_queue` and per-run output isolation. The local CLI now supports `--isolate-output` and bounded per-stage subprocess timeouts (`--stage-timeout-seconds`, default 900 seconds); these harden local execution but do not implement PostgreSQL result persistence. Only after the subprocess pipeline writes inventory/remediation data through tenant-aware PostgreSQL services should PostgreSQL scheduler execution be enabled. Keep offline runs isolated in SQLite only when they cannot access shared production data.
 6. **Migrate ticket automation:** direct all multi-tenant ticket work through
    the PostgreSQL outbox. Keep external writes disabled until sandbox contract
    and reconciliation tests pass.
