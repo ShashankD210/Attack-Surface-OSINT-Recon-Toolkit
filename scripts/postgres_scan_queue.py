@@ -29,9 +29,15 @@ def enqueue_scan_job(token, target, *, mode="passive", idempotency_key,
         raise ValueError("idempotency_key must contain 1 to 200 characters")
     if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or not 1 <= max_attempts <= 20:
         raise ValueError("max_attempts must be between 1 and 20")
-    payload = payload or {}
-    if not isinstance(payload, dict) or len(json.dumps(payload, allow_nan=False)) > 16384:
-        raise ValueError("payload must be a JSON object no larger than 16 KiB")
+    payload = {} if payload is None else payload
+    if not isinstance(payload, dict):
+        raise ValueError("payload must be a JSON object")
+    try:
+        payload_json = json.dumps(payload, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("payload must contain only finite JSON values") from exc
+    if len(payload_json.encode("utf-8")) > 16384:
+        raise ValueError("payload must be no larger than 16384 bytes")
     identity = _identity(token, dsn)
     with authenticated_tenant_connection(identity["user_id"], identity["session_epoch"],
                                           identity["organization_id"], dsn) as (db, _, membership):
@@ -115,10 +121,16 @@ def heartbeat_scan_job(token, job_id, lease_token, *, lease_seconds=120, dsn=Non
 
 def finish_scan_job(token, job_id, lease_token, *, result=None, error=None,
                     retry_delay_seconds=30, dsn=None):
-    if error is None and result is not None and not isinstance(result, dict):
-        raise ValueError("result must be an object")
-    if result is not None and len(json.dumps(result, allow_nan=False)) > 65536:
-        raise ValueError("result must be a JSON object no larger than 64 KiB")
+    result_json = None
+    if result is not None:
+        if not isinstance(result, dict):
+            raise ValueError("result must be a JSON object")
+        try:
+            result_json = json.dumps(result, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("result must contain only finite JSON values") from exc
+        if len(result_json.encode("utf-8")) > 65536:
+            raise ValueError("result must be no larger than 65536 bytes")
     if error is not None and (not isinstance(error, str) or len(error) > 2000):
         raise ValueError("error must be a string no longer than 2000 characters")
     if isinstance(retry_delay_seconds, bool) or not isinstance(retry_delay_seconds, int) or not 1 <= retry_delay_seconds <= 3600:
