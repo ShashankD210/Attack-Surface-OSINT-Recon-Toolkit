@@ -1,0 +1,46 @@
+name: Staging acceptance (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      staging_url:
+        description: HTTPS base URL of the isolated staging deployment
+        required: true
+        type: string
+      confirm_staging:
+        description: Confirm this target is an isolated staging environment
+        required: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-acceptance
+  cancel-in-progress: false
+
+jobs:
+  read-only-smoke:
+    name: Bounded read-only staging probe
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    steps:
+      - name: Require explicit staging confirmation
+        env:
+          CONFIRM_STAGING: ${{ inputs.confirm_staging }}
+        run: |
+          test "$CONFIRM_STAGING" = "true" || {
+            echo "::error::Explicit staging confirmation is required."
+            exit 1
+          }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@bb5e5575e12eb054fcabfc659449102a2e4d0c9d # pinned commit
+        with:
+          python-version: "3.12"
+      - name: Run bounded GET-only acceptance probe
+        env:
+          AST_STAGING_BASE_URL: ${{ inputs.staging_url }}
+        run: |
+          python -m scripts.staging_acceptance_probe "$AST_STAGING_BASE_URL" \
+            --confirm-staging --requests 40 --concurrency 4 --timeout 5

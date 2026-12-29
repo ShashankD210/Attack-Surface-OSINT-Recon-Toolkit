@@ -87,6 +87,21 @@ python -m scripts.staging_acceptance_probe "$AST_STAGING_BASE_URL" --confirm-sta
 
 For two-tenant RLS checks, run the PostgreSQL integration suite with separate restricted application and migration DSNs. The integration tests create synthetic organizations and exercise membership-denied operations, cross-tenant reads/updates and retention deletion boundaries. A CI pass is not a substitute for a staging run with the actual staging roles, policies and data shape.
 
+## Manual staging acceptance workflow
+
+The GitHub Actions workflow `.github/workflows/staging-acceptance.yml` provides
+a manually dispatched, bounded, GET-only smoke probe. Before first use, create
+the GitHub Actions environment named `staging` and configure required
+reviewers/deployment protection, restrict who may deploy to it, and store no
+production credentials in that environment. Dispatch the workflow with the
+HTTPS staging base URL and the explicit staging-confirmation checkbox enabled.
+The probe sends 40 requests at concurrency 4 to the documented safe paths;
+it does not log in, submit forms, mutate data, create tickets or send email.
+A successful run is only a route/header/health smoke result, not two-tenant
+RLS, worker load, provider, backup/restore, or RPO/RTO acceptance. Those
+separate gates still require the staging database and sandbox credentials.
+Do not run it against production or third-party targets.
+
 ## Jira, ServiceNow and SMTP
 
 Use dedicated non-production Jira and ServiceNow projects/instances and test-only credentials mounted through `AST_CREDENTIALS_DIR`. Keep `AST_ENABLE_TICKET_WRITES` unset/false until create, duplicate-marker reconciliation, ambiguous POST recovery, redaction, worker restart and token/password rotation have been observed. The PostgreSQL outbox handlers and their mocked contract tests do not prove live provider connectivity.
