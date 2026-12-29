@@ -131,5 +131,54 @@ class PostgresScanQueueTests(unittest.TestCase):
             revoke_service_principal(other["id"], MIGRATOR_DSN)
 
 
+    def test_other_tenant_cannot_cancel_another_organizations_job(self):
+        token = self.principal["token"]
+        queued = enqueue_scan_job(
+            token, "queue-allowed.example", idempotency_key="cross-tenant-cancel",
+            dsn=APP_DSN,
+        )
+        suffix = uuid.uuid4().hex[:12]
+        with connect(MIGRATOR_DSN) as db:
+            owner = db.execute(
+                "INSERT INTO users(username,password_hash,role) VALUES(%s,'hash','admin') RETURNING id",
+                ("cancel-other-owner-" + suffix,),
+            ).fetchone()["id"]
+            org = db.execute(
+                "INSERT INTO organizations(slug,display_name) VALUES(%s,'Cancel isolation tenant') RETURNING id",
+                ("cancel-other-org-" + suffix,),
+            ).fetchone()["id"]
+            add_member(db, org, owner, "admin")
+        other = create_service_principal("cancel-other-" + suffix, str(org), MIGRATOR_DSN)
+        try:
+            with self.assertRaises(LookupError):
+                cancel_scan_job(other["token"], queued["job_id"], dsn=APP_DSN)
+            self.assertEqual(list_scan_jobs(token, dsn=APP_DSN)[0]["status"], "queued")
+        finally:
+            revoke_service_principal(other["id"], MIGRATOR_DSN)
+
+    def test_concurrent_workers_claim_distinct_jobs(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        token = self.principal["token"]
+        first = enqueue_scan_job(
+            token, "queue-allowed.example", idempotency_key="concurrent-one",
+            dsn=APP_DSN,
+        )
+        second = enqueue_scan_job(
+            token, "queue-allowed.example", idempotency_key="concurrent-two",
+            dsn=APP_DSN,
+        )
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [
+                pool.submit(claim_scan_job, token, worker_id="parallel-worker-a", dsn=APP_DSN),
+                pool.submit(claim_scan_job, token, worker_id="parallel-worker-b", dsn=APP_DSN),
+            ]
+            claims = [future.result(timeout=20) for future in futures]
+        claimed_ids = {claim["id"] for claim in claims if claim is not None}
+        self.assertEqual(claimed_ids, {first["job_id"], second["job_id"]})
+        self.assertEqual(len(claimed_ids), 2)
+        self.assertEqual(len({claim["lease_token"] for claim in claims}), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
