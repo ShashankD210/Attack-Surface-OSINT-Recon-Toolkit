@@ -95,7 +95,7 @@ The CLI refuses to restore unless both \`--allow-destructive-restore\` and an ex
 python -m scripts.postgres_backup restore --backup /var/backups/ast/pre-deploy.dump --confirm-target ast_restore_rehearsal --allow-destructive-restore
 \`\`\`
 
-CI creates a disposable PostgreSQL backup, validates its checksum/archive, restores it to a separate disposable database and checks the migration ledger. This is an automated restore rehearsal, not evidence of a production backup, encrypted offsite retention, or a staging RTO/RPO test.
+CI creates both a disposable custom-format PostgreSQL backup and an age-encrypted archive using an ephemeral CI-only identity, verifies the encrypted checksum and archive structure, restores it to a separate disposable database, and checks the migration ledger. This exercises encryption/decryption and guarded restore in CI, but is not evidence of a production backup, encrypted offsite retention, recovery-key escrow, immutable storage, or a staging RTO/RPO test.
 
 For a release rollback, stop writers, preserve a fresh backup, redeploy the last known-good application image, and use the database rollback/restore plan approved for that release. Prefer forward-compatible additive migrations; never manually delete schema objects or reverse a migration that may have committed data. If schema restoration is required, restore to a separate database, validate tenant counts and checksums, then perform a controlled connection cutover. Record measured backup age, RPO, restore duration/RTO, row counts, and tenant-isolation checks.
 
