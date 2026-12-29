@@ -1,0 +1,22 @@
+[Unit]
+Description=Prune expired tenant scan worker artifacts (%i)
+
+[Service]
+Type=oneshot
+User=ast-worker
+Group=ast-worker
+EnvironmentFile=/etc/ast/workers/%i.env
+Environment=AST_ARTIFACT_ROOT=/var/lib/ast/tenant-queue/%i
+Environment=AST_ARTIFACT_RETENTION_DAYS=30
+ExecStart=/usr/bin/bash /opt/ast/Attack-Surface-OSINT-Recon-Toolkit/deploy/scripts/prune_tenant_worker_artifacts.sh --apply
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/ast/tenant-queue/%i

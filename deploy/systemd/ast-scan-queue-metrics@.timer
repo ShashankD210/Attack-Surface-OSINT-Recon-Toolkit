@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh tenant scan queue metrics (%i)
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=60s
+AccuracySec=10s
+Persistent=true
+Unit=ast-scan-queue-metrics@%i.service
+
+[Install]
+WantedBy=timers.target

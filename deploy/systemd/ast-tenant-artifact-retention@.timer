@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly tenant scan artifact retention (%i)
+
+[Timer]
+OnCalendar=Sun *-*-* 03:30:00 UTC
+RandomizedDelaySec=30m
+Persistent=true
+Unit=ast-tenant-artifact-retention@%i.service
+
+[Install]
+WantedBy=timers.target
