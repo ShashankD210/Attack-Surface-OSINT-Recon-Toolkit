@@ -80,43 +80,93 @@ Create a local DefectDojo Generic Findings Import payload with `platform_core.py
 
 Both integrations are disabled by default. The legacy CLI supports preview-first operation and requires `--apply` for ticket creation. The PostgreSQL outbox worker additionally requires `AST_ENABLE_TICKET_WRITES=1` (or `true`, `yes`, `on`) before it authenticates or claims pending events. Configure provider credentials through protected secret files or the deployment secret manager; never commit credentials. Preview the legacy CLI with `python scripts/ticket_integrations.py jira` or `python scripts/ticket_integrations.py servicenow`; actual legacy CLI ticket creation requires the explicit `--apply` flag. Use `--item-id ID` to limit the operation. A local provider/work-item mapping prevents repeat creation after a successful response. Explicit HTTP 429 responses receive bounded `Retry-After`/exponential backoff; network timeouts and provider 5xx responses are marked `reconciliation_required` and are never automatically replayed because the provider may already have created the ticket. An operator must reconcile the provider record before retrying. A local attempt reservation also blocks concurrent duplicate submissions. Grant only the provider permissions needed to create the selected issue/incident type, and protect/rotate credentials.
 
-## Outputs
-
+## Outputs\n
 `reports/data/` raw collection outputs; `reports/reports/` inventory, dashboard and reports; `reports/snapshots/` timestamped scan inventories; `reports/scan-history.sqlite3` scan lifecycle; `reports/platform.sqlite3` users, remediation items and audit events; `reports/toolkit.jsonl` structured logs.
 
 Python 3.11+ is required. Run `make test` for unit, workflow and syntax checks.
 
 ## PostgreSQL runtime and tenant security
 
-A PostgreSQL-backed Flask runtime is available and selected explicitly with `AST_WEB_BACKEND=postgres`. Set `AST_DATABASE_URL` to the PostgreSQL application-role DSN and provide `AST_WEB_SECRET_KEY` (at least 32 random characters). For remote access, terminate TLS at a trusted reverse proxy and set `AST_COOKIE_SECURE=1`. The PostgreSQL adapter uses authenticated session epochs and verified active organization memberships; protected tenant operations establish tenant context and service methods repeat the checks in their own transactions. Keep the application role separate from the migration role, without table ownership or `BYPASSRLS`.
+A PostgreSQL-backed Flask runtime is available and selected explicitly with
+`AST_WEB_BACKEND=postgres`. Set `AST_DATABASE_URL` to the PostgreSQL
+application-role DSN and provide `AST_WEB_SECRET_KEY` (at least 32 random
+characters). For remote access, terminate TLS at a trusted reverse proxy and
+set `AST_COOKIE_SECURE=1`. The PostgreSQL adapter uses authenticated session
+epochs and verified active organization memberships; protected tenant
+operations establish tenant context and service methods repeat the checks in
+their own transactions. Keep the application role separate from the migration
+role, without table ownership or `BYPASSRLS`.
 
-Run schema migrations as a separate deployment step using the approved migration role:
+Run schema migrations as a separate deployment step using the approved
+migration role:
 
 ```bash
 AST_DATABASE_MIGRATOR_URL="$AST_DATABASE_MIGRATOR_URL" python -m scripts.postgres_store migrate
 AST_WEB_BACKEND=postgres make web
 ```
 
-Do not enable automatic schema migration from the web process in production. The PostgreSQL adapter currently includes tenant-scoped work-item and scan views/updates, workspace selection, MFA and recovery, throttling, password reset, tenant-admin membership operations, and protected inventory JSON/CSV and scan CSV exports. Inventory exports validate canonical content hashes and CSV exports neutralize spreadsheet-formula prefixes. The adapter does not currently provide a tenant-scoped PDF download endpoint; file-based PDF generation utilities are not automatically tenant-safe.
+Do not enable automatic schema migration from the web process in production.
+The PostgreSQL adapter currently includes tenant-scoped work-item and scan
+views/updates, workspace selection, MFA and recovery, throttling, password
+reset, tenant-admin membership operations, and protected inventory JSON/CSV
+and scan CSV exports. Inventory exports validate canonical content hashes and
+CSV exports neutralize spreadsheet-formula prefixes. The adapter does not
+currently provide a tenant-scoped PDF download endpoint; file-based PDF
+generation utilities are not automatically tenant-safe.
 
 ### PostgreSQL background services
 
-The PostgreSQL scheduler and outbox worker use separate tenant-bound, non-human service principals. Provision them with `scripts.postgres_service_identity`, mount their tokens as protected systemd credentials, and deploy the units under `deploy/systemd/`. Never reuse a human administrator credential for background services. External Jira and ServiceNow writes remain disabled until `AST_ENABLE_TICKET_WRITES` is explicitly enabled; queued events are retained while disabled.
+The PostgreSQL scheduler and outbox worker use separate tenant-bound,
+non-human service principals. Provision them with
+`scripts.postgres_service_identity`, mount their tokens as protected systemd
+credentials, and deploy the units under `deploy/systemd/`. Never reuse a
+human administrator credential for background services. External Jira and
+ServiceNow writes remain disabled until `AST_ENABLE_TICKET_WRITES` is
+explicitly enabled; queued events are retained while disabled.
 
 ### SQLite migration and legacy boundary
 
-SQLite remains available for explicit legacy/local operation and as the source for the guarded migration workflow. It has **not** been removed from every CLI, reporting, retention, and background utility. Do not point PostgreSQL mode at SQLite files or assume every command automatically follows `AST_WEB_BACKEND`. Inventory each remaining SQLite consumer before retiring the legacy backend.
+SQLite remains available for explicit legacy/local operation and as the source
+for the guarded migration workflow. It has **not** been removed from every CLI,
+reporting, retention, and background utility. Do not point PostgreSQL mode at
+SQLite files or assume every command automatically follows
+`AST_WEB_BACKEND`. Inventory each remaining SQLite consumer before retiring
+the legacy backend.
 
-For a migration rehearsal, make offline copies of both SQLite databases and run `make sqlite-export`. The snapshot contains row counts and per-table SHA-256 checksums and must be treated as sensitive because it contains password hashes and encrypted MFA secrets. Apply PostgreSQL migrations to a fresh, empty destination, take a PostgreSQL backup, inspect the snapshot, then run `AST_DATABASE_URL=postgresql://... make sqlite-import`. Import refuses non-empty destination tables and verifies checksums before writing. Retain the original SQLite files unchanged; rollback is to continue using those originals or restore the PostgreSQL backup, not to reverse destructive writes.
+For a migration rehearsal, make offline copies of both SQLite databases and
+run `make sqlite-export`. The snapshot contains row counts and per-table
+SHA-256 checksums and must be treated as sensitive because it contains password
+hashes and encrypted MFA secrets. Apply PostgreSQL migrations to a fresh,
+empty destination, take a PostgreSQL backup, inspect the snapshot, then run
+`AST_DATABASE_URL=postgresql://... make sqlite-import`. Import refuses
+non-empty destination tables and verifies checksums before writing. Retain the
+original SQLite files unchanged; rollback is to continue using those originals
+or restore the PostgreSQL backup, not to reverse destructive writes.
 
 ### Backup and restore
 
-For encrypted backup artifacts, use `python -m scripts.postgres_encrypted_backup` with an age recipient and a secret-manager-mounted identity file (mode 0600). Keep the identity separate from the backup destination. The wrapper encrypts a custom-format PostgreSQL dump, writes a SHA-256 sidecar, verifies ciphertext and archive structure, and requires both `--allow-destructive-restore` and an exact `--confirm-target` database name for restore. The original `scripts.postgres_backup` utility produces an unencrypted archive; do not upload that archive to offsite storage unless an approved encryption layer is applied.
+For encrypted backup artifacts, use
+`python -m scripts.postgres_encrypted_backup` with an age recipient and a
+secret-manager-mounted identity file (mode 0600). Keep the identity separate
+from the backup destination. The wrapper encrypts a custom-format PostgreSQL
+dump, writes a SHA-256 sidecar, verifies ciphertext and archive structure, and
+requires both `--allow-destructive-restore` and an exact
+`--confirm-target` database name for restore. The original
+`scripts.postgres_backup` utility produces an unencrypted archive; do not
+upload that archive to offsite storage unless an approved encryption layer is
+applied.
 
-CI covers unit tests, syntax, Compose configuration, production container build, restricted-role PostgreSQL tenant isolation, PostgreSQL runtime and provider mocks, SQLite snapshot import, and a disposable PostgreSQL backup/restore rehearsal. CI does not validate live SMTP/Jira/ServiceNow credentials, cloud IAM, offsite retention, key escrow, production data migration, staging cross-tenant denial, or measured RPO/RTO. Complete those gates in the target environment before production cutover.
+CI covers unit tests, syntax, Compose configuration, production container
+build, restricted-role PostgreSQL tenant isolation, PostgreSQL runtime and
+provider mocks, SQLite snapshot import, and a disposable PostgreSQL backup /
+restore rehearsal. CI does not validate live SMTP/Jira/ServiceNow credentials,
+cloud IAM, offsite retention, key escrow, production data migration, staging
+cross-tenant denial, or measured RPO/RTO. Complete those gates in the target
+environment before production cutover.
+
 
 ## Multi-platform staging deployments
 
 Deployment and acceptance blueprints for AWS, Azure, Google Cloud and VPS environments are documented in [`docs/17-multi-platform-staging.md`](docs/17-multi-platform-staging.md). The manual platform-selectable acceptance workflow requires a protected `staging-aws`, `staging-azure`, `staging-gcp` or `staging-vps` GitHub Environment and runs a bounded GET-only probe; it does not provision cloud resources.
 
-The provider-neutral release sequence, rollback gates, required evidence and IaC safety requirements are documented in [`docs/18-staging-release-and-rollback.md`](docs/18-staging-release-and-rollback.md).
+The provider-neutral release sequence, rollback gates, required evidence and infrastructure-as-code safety requirements are documented in [`docs/18-staging-release-and-rollback.md`](docs/18-staging-release-and-rollback.md).
