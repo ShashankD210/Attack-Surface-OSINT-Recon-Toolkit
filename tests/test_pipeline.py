@@ -48,6 +48,16 @@ class PipelineExecutionSafetyTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
                 pipeline.positive_timeout(value)
 
+
+    def test_isolated_output_uses_unique_scan_subdirectory(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            base = Path(temp_dir)
+            isolated = pipeline.resolve_output_directory(base, "scan-123", True)
+            shared = pipeline.resolve_output_directory(base, "scan-123", False)
+        self.assertEqual(isolated.name, "scan-123")
+        self.assertEqual(isolated.parent, base.resolve())
+        self.assertEqual(shared, base.resolve())
+
     def test_run_passes_timeout_to_child_process(self):
         with patch.object(pipeline.subprocess, "run") as child:
             pipeline.run(["python", "-c", "pass"], "unit-test", "scan-1",
