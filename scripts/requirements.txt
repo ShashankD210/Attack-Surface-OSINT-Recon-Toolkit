@@ -11,4 +11,4 @@ pyotp>=2.9,<3
 cryptography>=50.0.0,<51
 
 # Optional PostgreSQL persistence and migration tooling.
-psycopg[binary]>=3.2,<4
+psycopg[binary]>=3.3.11,<4
