@@ -179,6 +179,14 @@ class PostgresScanWorkerTests(unittest.TestCase):
                 finish_service_scan(
                     other["token"], scan_id, status="completed", dsn=APP_DSN
                 )
+            with self.assertRaises(LookupError):
+                save_service_scan_inventory(
+                    other["token"], scan_id, {"assets": []}, dsn=APP_DSN
+                )
+            with self.assertRaises(LookupError):
+                sync_service_scan_work_items(
+                    other["token"], scan_id, {"assets": []}, dsn=APP_DSN
+                )
         finally:
             revoke_service_principal(other["id"], MIGRATOR_DSN)
 
