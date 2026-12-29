@@ -27,6 +27,10 @@ variable "soft_delete_days" {
   description = "Blob and container soft-delete retention."
   type        = number
   default     = 30
+  validation {
+    condition     = var.soft_delete_days >= 1 && var.soft_delete_days <= 365
+    error_message = "Soft-delete retention must be between 1 and 365 days."
+  }
 }
 
 variable "tags" {
