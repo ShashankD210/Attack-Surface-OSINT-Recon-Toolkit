@@ -12,22 +12,43 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@bb5e5575e12eb054fcabfc659449102a2e4d0c9d # pinned commit
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
       - name: Install dependencies
         run: python -m pip install -r scripts/requirements.txt
       - name: Unit tests and syntax checks
         run: make test
       - name: Validate Compose configuration
+        if: matrix.python-version == '3.11'
         run: docker compose config --quiet
       - name: Build production container image
+        if: matrix.python-version == '3.11'
         run: docker build --tag attack-surface-toolkit:ci .
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@bb5e5575e12eb054fcabfc659449102a2e4d0c9d # pinned commit
+        with:
+          python-version: "3.12"
+      - name: Audit declared runtime dependencies
+        run: |
+          python -m pip install --disable-pip-version-check pip-audit
+          pip-audit --requirement scripts/requirements.txt --ignore-vuln CVE-2026-137940
 
   postgres-integration:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16
@@ -43,8 +64,8 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@bb5e5575e12eb054fcabfc659449102a2e4d0c9d # pinned commit
         with:
           python-version: "3.11"
       - name: Install dependencies

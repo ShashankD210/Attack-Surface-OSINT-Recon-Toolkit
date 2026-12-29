@@ -2,7 +2,7 @@ services:
   scanner:
     build: .
     image: attack-surface-toolkit:latest
-    command: ["scripts/run_pipeline.py", "${SCAN_TARGET:-example.com}", "--out", "/app/reports"]
+    command: ["scripts/run_pipeline.py", "${SCAN_TARGET:-example.com}", "--out", "/app/reports", "--venv", "/usr/local"]
     environment:
       SHODAN_API_KEY: ${SHODAN_API_KEY:-}
       IPINFO_TOKEN: ${IPINFO_TOKEN:-}
@@ -11,6 +11,13 @@ services:
       DEFECTDOJO_ENGAGEMENT_ID: ${DEFECTDOJO_ENGAGEMENT_ID:-}
       AST_CONFIG: /app/config/toolkit.toml
       AST_PLATFORM_DB: /app/reports/platform.sqlite3
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
     volumes:
       - ./reports:/app/reports
       - ./config:/app/config:ro
@@ -35,6 +42,13 @@ services:
       AST_SMTP_STARTTLS: ${AST_SMTP_STARTTLS:-1}
     ports:
       - "127.0.0.1:${AST_WEB_PORT:-8000}:8000"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
       interval: 30s
@@ -52,6 +66,13 @@ services:
     environment:
       AST_CONFIG: /app/config/toolkit.toml
       AST_PLATFORM_DB: /app/reports/platform.sqlite3
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
     volumes:
       - ./reports:/app/reports
       - ./config:/app/config:ro

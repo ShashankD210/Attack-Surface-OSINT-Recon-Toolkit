@@ -8,7 +8,7 @@ version = "1.2.0"
 description = "Passive-first attack surface discovery, inventory, risk triage and reporting"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = { text = "Apache-2.0" }
 dependencies = [
     "requests>=2.31.0",
     "python-whois>=0.9.4",
@@ -20,7 +20,7 @@ dependencies = [
     "gunicorn>=22.0,<24",
     "weasyprint>=62.0",
     "pyotp>=2.9,<3",
-    "cryptography>=42,<47",
+    "cryptography>=50.0.0,<51",
     "psycopg[binary]>=3.2,<4",
 ]
 
