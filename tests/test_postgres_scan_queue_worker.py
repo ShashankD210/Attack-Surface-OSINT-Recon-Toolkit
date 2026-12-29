@@ -65,11 +65,11 @@ class QueueExecutorTests(unittest.TestCase):
                 process.poll.return_value = 1
                 process.returncode = 1
                 return process
-            with self.assertRaises(RuntimeError):
-                execute_claimed_job(
-                    "token", self.job, output_root=root,
-                    popen=failing_popen, sleeper=lambda _: None,
-                )
+            status = execute_claimed_job(
+                "token", self.job, output_root=root,
+                popen=failing_popen, sleeper=lambda _: None,
+            )
+        self.assertEqual(status, "queued")
         finish_scan.assert_called_once()
         self.assertEqual(finish_scan.call_args.kwargs["status"], "failed")
         finish_job.assert_called_once()
