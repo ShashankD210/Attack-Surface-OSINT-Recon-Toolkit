@@ -15,6 +15,10 @@ provider "aws" {
 resource "aws_s3_bucket" "backup" {
   bucket = var.bucket_name
   tags   = var.tags
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_s3_bucket_public_access_block" "backup" {
@@ -31,7 +35,6 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "backup" {
     apply_server_side_encryption_by_default {
       sse_algorithm = "AES256"
     }
-    bucket_key_enabled = true
   }
 }
 
