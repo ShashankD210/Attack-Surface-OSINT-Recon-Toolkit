@@ -69,12 +69,17 @@ def main():
                    help="maximum duration for each scanner/report subprocess (1-3600 seconds)")
     p.add_argument("--isolate-output",action="store_true",
                    help="write this run's artifacts beneath a unique scan-ID subdirectory")
+    p.add_argument("--tenant-worker",action="store_true",
+                   help="worker mode: skip all local scan-history and remediation persistence")
     args=p.parse_args()
+    if args.tenant_worker and os.environ.get("AST_SCAN_QUEUE_WORKER") != "1":
+        p.error("--tenant-worker is reserved for the authenticated PostgreSQL queue worker")
     config=load_config(args.config)
     try:
-        require_legacy_pipeline_backend(
-            platform_database=config.get("platform", {}).get("database")
-        )
+        # Queue workers supply a private per-job SQLite path for the legacy guard.
+        # They skip all local persistence below and write results through tenant APIs.
+        platform_database = os.environ.get("AST_PLATFORM_DB") if args.tenant_worker else config.get("platform", {}).get("database")
+        require_legacy_pipeline_backend(platform_database=platform_database)
     except RuntimeError as exc:
         p.error(str(exc))
     scan_id=uuid.uuid4().hex
@@ -86,13 +91,14 @@ def main():
         config.setdefault("output",{})["log_file"]=str(out/"toolkit.jsonl")
     configure_logging(config,out)
     mode="active_opt_in" if args.include_active else "passive"
-    history=ScanHistory(config.get("output",{}).get("history_database","reports/scan-history.sqlite3"))
-    history.start(scan_id,args.domain,mode,out)
+    history=None if args.tenant_worker else ScanHistory(config.get("output",{}).get("history_database","reports/scan-history.sqlite3"))
+    if history:
+        history.start(scan_id,args.domain,mode,out)
     logger.info("scan_started",extra={"scan_id":scan_id,"target":args.domain,"status":mode})
     venv=Path(args.venv); venv=venv if venv.is_absolute() else ROOT/venv
     py=venv/"bin"/"python"
     if not py.is_file():
-        history.finish(scan_id,"failed",error=f"virtual environment not found: {py}")
+        if history: history.finish(scan_id,"failed",error=f"virtual environment not found: {py}")
         p.error(f"virtual environment not found at {py}; run 'make setup' first")
     data_dir,reports_dir=out/"data",out/"reports"; data_dir.mkdir(parents=True,exist_ok=True); reports_dir.mkdir(parents=True,exist_ok=True)
     failures=[]
@@ -123,20 +129,22 @@ def main():
         if previous:
             delta=compare_inventories(previous,inventory)
             (reports_dir/"delta.json").write_text(json.dumps(delta,indent=2,ensure_ascii=False),encoding="utf-8")
-        db_path=os.environ.get("AST_PLATFORM_DB",config.get("platform",{}).get("database","reports/platform.sqlite3"))
-        sync_result=sync_work_items(inventory,db_path)
-        logger.info("remediation_sync",extra={"scan_id":scan_id,"target":args.domain,"stage":"work_items","status":"completed","error":json.dumps(sync_result)})
+        if not args.tenant_worker:
+            db_path=os.environ.get("AST_PLATFORM_DB",config.get("platform",{}).get("database","reports/platform.sqlite3"))
+            sync_result=sync_work_items(inventory,db_path)
+            logger.info("remediation_sync",extra={"scan_id":scan_id,"target":args.domain,"stage":"work_items","status":"completed","error":json.dumps(sync_result)})
         write_inventory_csv(inventory,Path(str(prefix)+".csv"))
         run([str(py),str(ROOT/"scripts/generate_dashboard.py"),str(inventory_path),"--out",str(reports_dir/"report.html")],"dashboard",scan_id,args.domain,args.stage_timeout_seconds)
         run([str(py),str(ROOT/"scripts/export_reports.py"),str(inventory_path),"--out-dir",str(reports_dir)],"report_exports",scan_id,args.domain,args.stage_timeout_seconds)
     except (subprocess.CalledProcessError,subprocess.TimeoutExpired,OSError,ValueError) as exc:
-        history.finish(scan_id,"failed",error=str(exc)); logger.exception("report_generation_failed",extra={"scan_id":scan_id,"target":args.domain}); return 1
+        if history: history.finish(scan_id,"failed",error=str(exc))
+        logger.exception("report_generation_failed",extra={"scan_id":scan_id,"target":args.domain}); return 1
     if not args.no_pdf:
         try: run([str(py),str(ROOT/"scripts/generate_single_pdf.py"),str(out),"--out",str(reports_dir/"report.pdf")],"pdf_report",scan_id,args.domain,args.stage_timeout_seconds)
         except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
             failures.append("generate_single_pdf.py"); logger.error("pdf_generation_failed",extra={"scan_id":scan_id,"target":args.domain,"error":str(exc)})
     status="partial" if failures else "completed"
-    history.finish(scan_id,status,inventory.get("asset_count",0),inventory.get("risk_summary",{}))
+    if history: history.finish(scan_id,status,inventory.get("asset_count",0),inventory.get("risk_summary",{}))
     logger.info("scan_finished",extra={"scan_id":scan_id,"target":args.domain,"status":status,"stage":"pipeline"})
     print(f"Pipeline {status}. Scan ID: {scan_id}. Data: {data_dir}. Reports: {reports_dir}")
     if failures: print("Failed stages: "+", ".join(failures),file=sys.stderr); return 1

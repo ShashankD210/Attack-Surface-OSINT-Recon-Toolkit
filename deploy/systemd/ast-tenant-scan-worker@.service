@@ -1,0 +1,42 @@
+[Unit]
+Description=Attack Surface OSINT tenant scan queue worker (%i)
+Documentation=https://github.com/ShashankD210/Attack-Surface-OSINT-Recon-Toolkit
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=ast-worker
+Group=ast-worker
+WorkingDirectory=/opt/ast/Attack-Surface-OSINT-Recon-Toolkit
+EnvironmentFile=/etc/ast/workers/%i.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/ast/venv/bin/python -m scripts.postgres_scan_queue_worker --worker-id %i --output-root /var/lib/ast/tenant-queue/%i
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillMode=control-group
+UMask=0077
+
+# Worker and scanner subprocess hardening.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/ast/tenant-queue/%i
+
+# Conservative defaults; tune only after measuring scanner workloads.
+MemoryMax=2G
+CPUQuota=200%
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target
