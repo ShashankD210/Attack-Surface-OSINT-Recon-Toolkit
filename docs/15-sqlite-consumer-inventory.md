@@ -91,3 +91,51 @@ python -m scripts.postgres_scan_queue_worker --worker-id worker-a --output-root 
 ```
 
 The first command claims at most one job; the second polls continuously. Run separate worker processes and tokens for separate tenants. Active scans are executed only for jobs explicitly enqueued with mode `active`. Artifacts and logs are retained under a per-attempt directory and need an operator-defined retention/backup policy. Before production use, validate cancellation, worker restart, lease expiry, disk quotas, process limits and two-tenant isolation in staging. The worker does not provision credentials, enable the scheduler, change deployment environment variables, or migrate live SQLite data.
+
+### Hardened systemd deployment example
+
+A reusable systemd template is provided at
+`deploy/systemd/ast-tenant-scan-worker@.service`. It is an example for a
+self-managed Linux staging host, not an active deployment. It runs the worker
+as the unprivileged `ast-worker` account, restricts writable paths to that
+worker's artifact directory, uses a private temporary directory, drops Linux
+capabilities, and sets initial CPU, memory and task limits. Validate that the
+scanner's required binaries and files remain readable under the selected
+`ProtectSystem` and `ProtectHome` settings before enabling it.
+
+For each tenant, create a distinct root-owned environment file such as
+`/etc/ast/workers/tenant-a.env` with mode `0600`:
+
+```sh
+AST_SCAN_WORKER_TOKEN=<tenant-a-service-principal-token>
+AST_DATABASE_URL=postgresql://<restricted-worker-role>:<password>@<host>:5432/<database>
+```
+
+Do not commit environment files, place secrets in unit files, or reuse a
+service-principal token across tenants. Provision the `ast-worker` user and
+group, install the project and virtual environment at the paths in the unit,
+and create `/var/lib/ast/tenant-queue/tenant-a` owned by
+`ast-worker:ast-worker`. Then install and start the template instance:
+
+```sh
+sudo install -D -m 0644 deploy/systemd/ast-tenant-scan-worker@.service /etc/systemd/system/ast-tenant-scan-worker@.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now ast-tenant-scan-worker@tenant-a.service
+sudo systemctl status ast-tenant-scan-worker@tenant-a.service
+sudo journalctl -u ast-tenant-scan-worker@tenant-a.service -f
+```
+
+Repeat with a separate environment file and instance for each organization.
+Before enabling this in staging, verify service-account file access, database
+network policy, DNS/TLS trust, scanner tool availability, output quotas and
+the CPU/memory/task limits against representative authorized targets. Monitor
+queue depth, oldest queued age, retry/dead-letter counts, worker restarts,
+lease-loss events, scan duration, disk use and redacted failure logs. Set an
+explicit artifact retention and encrypted backup policy; the unit does not
+automatically prune artifacts. Roll back by stopping and disabling the unit;
+do not delete queue rows or tenant artifacts as part of worker rollback.
+
+This template does not create users, directories, secrets, database roles,
+firewall rules, or service instances. Those host-specific steps remain an
+operator-controlled staging change.
+
