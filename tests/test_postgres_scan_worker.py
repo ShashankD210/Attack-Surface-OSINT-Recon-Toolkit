@@ -5,7 +5,7 @@ import uuid
 from unittest import skipUnless
 
 from scripts.postgres_scan_worker import (
-    finish_service_scan, list_service_scans, start_service_scan,
+    finish_service_scan, list_service_scans, start_service_scan, sync_service_scan_work_items,
 )
 from scripts.postgres_service_identity import create_service_principal, revoke_service_principal
 from scripts.postgres_store import add_member, connect, migrate
@@ -65,6 +65,42 @@ class PostgresScanWorkerTests(unittest.TestCase):
             ),
             scan_id,
         )
+
+
+    def test_worker_syncs_risk_items_idempotently_with_tenant_scope(self):
+        token = self.principal["token"]
+        scan_id = start_service_scan(
+            token, "worker-allowed.example", dsn=APP_DSN
+        )
+        inventory = {
+            "target": "untrusted-target.example",
+            "assets": [
+                {"type": "hostname", "value": "admin.worker-allowed.example",
+                 "risk_score": 75, "confidence": 0.9, "assessment": "high_review"},
+                {"type": "hostname", "value": "low.worker-allowed.example",
+                 "risk_score": 20, "confidence": 0.9},
+            ],
+        }
+        self.assertEqual(
+            sync_service_scan_work_items(token, scan_id, inventory, dsn=APP_DSN),
+            {"created": 1, "refreshed": 0},
+        )
+        self.assertEqual(
+            sync_service_scan_work_items(token, scan_id, inventory, dsn=APP_DSN),
+            {"created": 0, "refreshed": 1},
+        )
+
+    def test_worker_rejects_invalid_work_item_values(self):
+        scan_id = start_service_scan(
+            self.principal["token"], "worker-allowed.example", dsn=APP_DSN
+        )
+        with self.assertRaises(ValueError):
+            sync_service_scan_work_items(
+                self.principal["token"], scan_id,
+                {"assets": [{"type": "hostname", "value": "bad.example",
+                             "risk_score": 75, "confidence": float("nan")}]},
+                dsn=APP_DSN,
+            )
 
     def test_invalid_and_revoked_tokens_cannot_start_or_finish(self):
         with self.assertRaises(PermissionError):
