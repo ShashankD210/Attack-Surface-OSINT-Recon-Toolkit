@@ -23,7 +23,7 @@ resource "azurerm_storage_account" "backup" {
   allow_nested_items_to_be_public = false
   public_network_access_enabled   = false
   shared_access_key_enabled       = false
-  infrastructure_encryption_enabled   = true
+  infrastructure_encryption_enabled = true
 
   blob_properties {
     versioning_enabled = true
@@ -40,7 +40,6 @@ resource "azurerm_storage_account" "backup" {
   lifecycle {
     prevent_destroy = true
   }
-
 }
 
 resource "azurerm_storage_container" "backup" {
