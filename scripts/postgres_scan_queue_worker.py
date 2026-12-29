@@ -63,6 +63,7 @@ def execute_claimed_job(token, job, *, output_root, config_path=None,
     attempt_dir.mkdir(mode=0o700)
     scan_id = None
     process = None
+    log_stream = None
     started = clock()
     next_heartbeat = started + max(5, lease_seconds // 3)
     env = os.environ.copy()
@@ -86,8 +87,9 @@ def execute_claimed_job(token, job, *, output_root, config_path=None,
             token, job["target"], mode=job.get("mode", "passive"),
             output_dir=str(attempt_dir), dsn=dsn,
         )
+        log_stream = (attempt_dir / "pipeline.log").open("w", encoding="utf-8")
         process = popen(
-            command, cwd=str(ROOT), env=env, stdout=subprocess.PIPE,
+            command, cwd=str(ROOT), env=env, stdout=log_stream,
             stderr=subprocess.STDOUT, text=True, start_new_session=(os.name == "posix"),
         )
         output_lines = []
@@ -102,9 +104,13 @@ def execute_claimed_job(token, job, *, output_root, config_path=None,
                 )
                 next_heartbeat = now + max(5, lease_seconds // 3)
             sleeper(1)
-        stdout, _ = process.communicate(timeout=10)
-        if stdout:
-            output_lines = stdout.splitlines()[-80:]
+        process.wait(timeout=10)
+        log_stream.flush()
+        log_stream.close()
+        log_stream = None
+        output_lines = (attempt_dir / "pipeline.log").read_text(
+            encoding="utf-8", errors="replace"
+        ).splitlines()[-80:]
         if process.returncode != 0:
             raise RuntimeError(
                 f"pipeline exited with status {process.returncode}: " +
@@ -118,6 +124,11 @@ def execute_claimed_job(token, job, *, output_root, config_path=None,
                 raise RuntimeError("pipeline did not produce exactly one inventory.json")
             inventory_path = candidates[0]
         inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        # Fence the result-persistence phase too; a cancelled or expired lease
+        # must not continue writing after the scanner subprocess has exited.
+        heartbeat_scan_job(
+            token, job_id, lease_token, lease_seconds=lease_seconds, dsn=dsn,
+        )
         snapshot = save_service_scan_inventory(token, scan_id, inventory, dsn=dsn)
         remediation = sync_service_scan_work_items(token, scan_id, inventory, dsn=dsn)
         finish_service_scan(
@@ -133,6 +144,8 @@ def execute_claimed_job(token, job, *, output_root, config_path=None,
     except Exception as exc:
         if process is not None:
             _terminate(process)
+        if log_stream is not None:
+            log_stream.close()
         if scan_id:
             try:
                 finish_service_scan(
