@@ -1,4 +1,5 @@
 """Unit tests for the PostgreSQL scan queue executor."""
+import os
 import subprocess
 import tempfile
 import unittest
@@ -24,8 +25,19 @@ class QueueExecutorTests(unittest.TestCase):
     def test_success_persists_results_and_finishes_job(
         self, heartbeat, start_scan, save_inventory, sync_items, finish_scan, finish_job
     ):
-        with tempfile.TemporaryDirectory() as root:
+        with tempfile.TemporaryDirectory() as root, patch.dict(
+            os.environ,
+            {
+                "AST_DATABASE_URL": "postgresql://secret",
+                "AST_SCAN_WORKER_TOKEN": "worker-secret",
+                "AST_CREDENTIALS_DIR": "/run/secrets",
+            },
+            clear=False,
+        ):
             def fake_popen(command, **kwargs):
+                self.assertNotIn("AST_DATABASE_URL", kwargs["env"])
+                self.assertNotIn("AST_SCAN_WORKER_TOKEN", kwargs["env"])
+                self.assertNotIn("AST_CREDENTIALS_DIR", kwargs["env"])
                 out = Path(command[command.index("--out") + 1])
                 generated = out / "generated-scan" / "reports"
                 generated.mkdir(parents=True)
