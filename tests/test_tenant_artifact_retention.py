@@ -55,6 +55,8 @@ class TenantArtifactRetentionTests(unittest.TestCase):
         held = self._old_attempt("scan-3-attempt-1")
         unheld = self._old_attempt("scan-4-attempt-1")
         (held / ".legal-hold").touch()
+        old = 20 * 24 * 60 * 60
+        os.utime(held, (old, old))
         result = self._run("--apply")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("attempt legal-hold marker present", result.stdout)
