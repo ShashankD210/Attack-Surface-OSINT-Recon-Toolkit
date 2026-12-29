@@ -1,6 +1,6 @@
 """Tests for tenant-scoped Prometheus scan queue metrics."""
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from scripts.postgres_scan_queue_metrics import render_metrics
 
@@ -23,9 +23,9 @@ class QueueMetricsTests(unittest.TestCase):
             Mock(fetchone=lambda: {"jobs": 1}),
             Mock(fetchone=lambda: {"jobs": 1}),
         ]
-        context = Mock()
-        context.__enter__ = Mock(return_value=(db, None, {"role": "analyst"}))
-        context.__exit__ = Mock(return_value=False)
+        context = MagicMock()
+        context.__enter__.return_value = (db, None, {"role": "analyst"})
+        context.__exit__.return_value = False
         connection.return_value = context
 
         output = render_metrics("tenant-token", dsn="postgresql://test")
