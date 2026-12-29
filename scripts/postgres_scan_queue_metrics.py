@@ -69,17 +69,17 @@ def render_metrics(token: str, *, dsn: str) -> str:
         f"ast_scan_queue_dead_jobs {int(dead)}",
         "",
     ])
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def _success_payload(metrics: str) -> str:
     return metrics + (
-        "# HELP ast_scan_queue_metrics_exporter_success Whether the latest collection succeeded.\\n"
-        "# TYPE ast_scan_queue_metrics_exporter_success gauge\\n"
-        "ast_scan_queue_metrics_exporter_success 1\\n"
-        "# HELP ast_scan_queue_metrics_last_success_timestamp_seconds Unix timestamp of the latest successful collection.\\n"
-        "# TYPE ast_scan_queue_metrics_last_success_timestamp_seconds gauge\\n"
-        f"ast_scan_queue_metrics_last_success_timestamp_seconds {time.time():.3f}\\n"
+        "# HELP ast_scan_queue_metrics_exporter_success Whether the latest collection succeeded.\n"
+        "# TYPE ast_scan_queue_metrics_exporter_success gauge\n"
+        "ast_scan_queue_metrics_exporter_success 1\n"
+        "# HELP ast_scan_queue_metrics_last_success_timestamp_seconds Unix timestamp of the latest successful collection.\n"
+        "# TYPE ast_scan_queue_metrics_last_success_timestamp_seconds gauge\n"
+        f"ast_scan_queue_metrics_last_success_timestamp_seconds {time.time():.3f}\n"
     )
 
 
@@ -87,9 +87,9 @@ def _failure_payload() -> str:
     # Replace the previous snapshot so Prometheus cannot mistake stale queue
     # values for a successful current collection.
     return (
-        "# HELP ast_scan_queue_metrics_exporter_success Whether the latest collection succeeded.\\n"
-        "# TYPE ast_scan_queue_metrics_exporter_success gauge\\n"
-        "ast_scan_queue_metrics_exporter_success 0\\n"
+        "# HELP ast_scan_queue_metrics_exporter_success Whether the latest collection succeeded.\n"
+        "# TYPE ast_scan_queue_metrics_exporter_success gauge\n"
+        "ast_scan_queue_metrics_exporter_success 0\n"
     )
 
 
