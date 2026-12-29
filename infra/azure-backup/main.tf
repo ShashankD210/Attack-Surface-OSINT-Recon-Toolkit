@@ -32,7 +32,10 @@ resource "azurerm_storage_account" "backup" {
   }
 
   tags = var.tags
-}
+
+  lifecycle {
+    prevent_destroy = true
+  }
 
 resource "azurerm_storage_container" "backup" {
   name                  = "encrypted-postgres-backups"
