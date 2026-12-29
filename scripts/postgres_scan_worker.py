@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from .postgres_service_identity import authenticate_service_principal
 from .postgres_services import start_scan, finish_scan, list_scans, sync_inventory_work_items
+from .postgres_store import authenticated_tenant_connection
+from .postgres_inventory import save_inventory_snapshot
 
 
 def _identity(token: str, dsn=None):
@@ -51,8 +53,13 @@ def save_service_scan_inventory(token: str, scan_id: str, inventory: dict, *, ds
         if scan is None:
             raise LookupError("running scan not found")
         target = scan["target"]
+    if not isinstance(inventory, dict):
+        raise ValueError("inventory must be a JSON object")
+    normalized_inventory = dict(inventory)
+    normalized_inventory["target"] = target
+    normalized_inventory["scan_id"] = str(scan_id)
     return save_inventory_snapshot(
-        identity["user_id"], identity["organization_id"], target, inventory,
+        identity["user_id"], identity["organization_id"], target, normalized_inventory,
         scan_id=str(scan_id), dsn=dsn, session_epoch=identity["session_epoch"],
     )
 
@@ -70,6 +77,8 @@ def sync_service_scan_work_items(token: str, scan_id: str, inventory: dict, *, d
         ).fetchone()
         if scan is None:
             raise LookupError("running scan not found")
+    if not isinstance(inventory, dict):
+        raise ValueError("inventory must be a JSON object")
     normalized_inventory = dict(inventory)
     normalized_inventory["target"] = scan["target"]
     normalized_inventory["scan_id"] = str(scan_id)
