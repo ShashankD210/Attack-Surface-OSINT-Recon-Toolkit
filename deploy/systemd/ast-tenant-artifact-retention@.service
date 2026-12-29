@@ -8,7 +8,7 @@ Group=ast-worker
 EnvironmentFile=/etc/ast/workers/%i.env
 Environment=AST_ARTIFACT_ROOT=/var/lib/ast/tenant-queue/%i
 Environment=AST_ARTIFACT_RETENTION_DAYS=30
-ExecStart=/opt/ast/Attack-Surface-OSINT-Recon-Toolkit/deploy/scripts/prune_tenant_worker_artifacts.sh --apply
+ExecStart=/usr/bin/bash /opt/ast/Attack-Surface-OSINT-Recon-Toolkit/deploy/scripts/prune_tenant_worker_artifacts.sh --apply
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
