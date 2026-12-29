@@ -82,7 +82,7 @@ class PostgresScanWorkerTests(unittest.TestCase):
         self.assertEqual(saved["asset_count"], 1)
         snapshots = list_inventory_snapshots(
             self.principal["user_id"], self.org, target="worker-allowed.example",
-            dsn=MIGRATOR_DSN,
+            dsn=APP_DSN,
         )
         self.assertIn(scan_id, [row["scan_id"] for row in snapshots])
 
