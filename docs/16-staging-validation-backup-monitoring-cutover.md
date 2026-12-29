@@ -74,7 +74,8 @@ Create a dedicated `ast-backup` account and a root-owned
 
 ```sh
 AST_DATABASE_URL=postgresql://<backup-role>:<password>@<db-host>:5432/<database>
-AGE_RECIPIENT=<age1-public-recipient>
+AST_BACKUP_AGE_RECIPIENT=<age1-public-recipient>
+AST_BACKUP_AGE_IDENTITY_FILE=/run/credentials/ast-backup/age-identity
 AST_BACKUP_DIR=/var/backups/ast/postgres
 AST_BACKUP_RETENTION_DAYS=30
 ```
@@ -95,18 +96,23 @@ sudo systemctl start ast-postgres-backup.service
 sudo systemctl status ast-postgres-backup.service
 ```
 
-The wrapper verifies the PostgreSQL custom-format dump and then encrypts it
-with age before publishing the final archive and SHA-256 sidecar. Plaintext
-staging files are created in a private temporary directory and removed on
-exit. Completed encrypted archives older than the configured retention period
-are pruned. Copy encrypted archives to an independent off-host location with
-object-lock/immutability where available; a local backup alone does not
-protect against host loss or ransomware.
+The scheduled wrapper calls the repository's existing
+`scripts.postgres_encrypted_backup` implementation. It encrypts the PostgreSQL
+custom-format dump with age before publishing the final archive and SHA-256
+sidecar. Plaintext staging files are created in a private temporary directory
+and removed on exit. Completed encrypted archives older than the configured
+retention period are pruned. Copy encrypted archives to an independent off-host location with
+object-lock/immutability where available using the existing
+`scripts.postgres_offsite_backup` module and a configured rclone remote. It
+uploads only `.age` archives and checksum sidecars, uses immutable remote copy
+semantics, and downloads/verifies the remote copy. A local backup alone does
+not protect against host loss or ransomware.
 
-Verify the encrypted file's checksum after transfer. For a restore rehearsal,
-decrypt into a private temporary directory on a clean recovery host, run
-`python -m scripts.postgres_backup verify --backup <dump>`, restore to a
-disposable database with the explicit destructive confirmation flag, and
+For a restore rehearsal, provide the recovery identity through the secret
+manager and run `python -m scripts.postgres_encrypted_backup verify --backup
+<archive>` followed by `python -m scripts.postgres_encrypted_backup restore
+--backup <archive> --confirm-target <disposable-db>
+--allow-destructive-restore`. Restore only to a disposable database and
 validate schema, tenant counts and application behavior. Do not test restore
 against production. Record measured RPO/RTO and the restore operator.
 
