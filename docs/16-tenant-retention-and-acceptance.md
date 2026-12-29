@@ -29,6 +29,54 @@ python -m scripts.postgres_retention --organization-id "$ORG_UUID" \
 
 The maximum work per invocation is 20,000 rows per table. Each run is tenant-scoped under forced RLS, writes an audit event, and honors the legal-hold flag. A legal hold prevents both scan and snapshot deletion. Audit events, work items and integration-outbox records are deliberately not deleted by this first implementation. Re-run preview after a bounded run if the result reports `truncated`. The legacy `scripts.retention` CLI remains for local SQLite/offline use only and must not be used for PostgreSQL tenants.
 
+## Worker artifact retention and legal holds
+
+The systemd artifact-retention timer prunes filesystem attempt directories,
+which are separate from the PostgreSQL scan-history/snapshot retention tables.
+The shell pruner now fails closed on legal-hold marker files:
+
+- Create `.legal-hold` directly under a tenant artifact root to protect every
+  attempt for that tenant.
+- Create `.legal-hold` inside an individual `*-attempt-*` directory to
+  protect only that attempt's evidence.
+- A marker is honored whether it is a regular file or a symlink. The pruner
+  never removes marked attempts. The tenant-wide marker stops the run before
+  any candidate is processed.
+
+The filesystem marker is an operational protection, not an automatic
+replication of the PostgreSQL `organization_retention_policies.legal_hold`
+field. The legal/compliance owner must ensure that setting or releasing a
+database legal hold is accompanied by creating/removing the corresponding
+tenant-root marker. For case-specific holds, create an attempt-level marker.
+Do not remove a marker until the hold owner has approved release and the
+evidence inventory has been reconciled. Keep the marker management action in
+the approved audit/change system; do not store case details in the marker.
+
+Example operator workflow (run as the approved tenant artifact owner):
+
+```sh
+# Protect all tenant artifacts while a tenant-wide hold is active.
+install -m 0600 /dev/null /var/lib/ast/tenant-queue/tenant-a/.legal-hold
+
+# Or protect one evidence attempt only.
+install -m 0600 /dev/null \
+  /var/lib/ast/tenant-queue/tenant-a/<scan-id>-attempt-<n>/.legal-hold
+
+# Preview first; apply only after reviewing the output and hold register.
+AST_ARTIFACT_ROOT=/var/lib/ast/tenant-queue/tenant-a \
+  bash deploy/scripts/prune_tenant_worker_artifacts.sh --dry-run
+AST_ARTIFACT_ROOT=/var/lib/ast/tenant-queue/tenant-a \
+  bash deploy/scripts/prune_tenant_worker_artifacts.sh --apply
+```
+
+The pruner's artifact base defaults to `/var/lib/ast/tenant-queue`; tests may
+override it with `AST_ARTIFACT_BASE` for isolated temporary directories.
+The tenant root must remain exactly one directory below that base. The new
+unit tests exercise dry-run, apply, tenant-wide hold, attempt-specific hold
+and path-boundary rejection. This is a filesystem guardrail, not proof that
+the deployment's marker register matches every legal/compliance system.
+
+
 ## Staging acceptance gates (must be run against an isolated staging URL)
 
 The bounded probe uses GET only and requires `--confirm-staging`. It checks health, login, dashboard, metrics and the tenant PDF export; it does not authenticate or download private report content:
