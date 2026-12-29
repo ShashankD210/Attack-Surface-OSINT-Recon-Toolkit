@@ -87,8 +87,8 @@ recovery environment. Never commit the environment file or private identity.
 Install the backup script and timer:
 
 ```sh
-sudo install -D -m 0644 deploy/systemd/ast-postgres-backup.service /etc/systemd/system/
-sudo install -D -m 0644 deploy/systemd/ast-postgres-backup.timer /etc/systemd/system/
+sudo install -m 0644 deploy/systemd/ast-postgres-backup.service /etc/systemd/system/ast-postgres-backup.service
+sudo install -m 0644 deploy/systemd/ast-postgres-backup.timer /etc/systemd/system/ast-postgres-backup.timer
 sudo systemctl daemon-reload
 sudo systemctl enable --now ast-postgres-backup.timer
 sudo systemctl start ast-postgres-backup.service
@@ -128,15 +128,15 @@ Before enabling the timer, inspect a dry run:
 ```sh
 AST_ARTIFACT_ROOT=/var/lib/ast/tenant-queue/tenant-a \
 AST_ARTIFACT_RETENTION_DAYS=30 \
-  deploy/scripts/prune_tenant_worker_artifacts.sh --dry-run
+  bash deploy/scripts/prune_tenant_worker_artifacts.sh --dry-run
 ```
 
 After confirming that retention, legal hold and incident-response requirements
 are satisfied, install and enable the tenant-specific service/timer:
 
 ```sh
-sudo install -D -m 0644 deploy/systemd/ast-tenant-artifact-retention@.service /etc/systemd/system/
-sudo install -D -m 0644 deploy/systemd/ast-tenant-artifact-retention@.timer /etc/systemd/system/
+sudo install -m 0644 deploy/systemd/ast-tenant-artifact-retention@.service /etc/systemd/system/ast-tenant-artifact-retention@.service
+sudo install -m 0644 deploy/systemd/ast-tenant-artifact-retention@.timer /etc/systemd/system/ast-tenant-artifact-retention@.timer
 sudo systemctl daemon-reload
 sudo systemctl enable --now ast-tenant-artifact-retention@tenant-a.timer
 ```
@@ -156,8 +156,8 @@ collector directory as `/var/lib/node_exporter/textfile_collector`.
 For each tenant, install and enable the metrics timer:
 
 ```sh
-sudo install -D -m 0644 deploy/systemd/ast-scan-queue-metrics@.service /etc/systemd/system/
-sudo install -D -m 0644 deploy/systemd/ast-scan-queue-metrics@.timer /etc/systemd/system/
+sudo install -m 0644 deploy/systemd/ast-scan-queue-metrics@.service /etc/systemd/system/ast-scan-queue-metrics@.service
+sudo install -m 0644 deploy/systemd/ast-scan-queue-metrics@.timer /etc/systemd/system/ast-scan-queue-metrics@.timer
 sudo systemctl daemon-reload
 sudo systemctl enable --now ast-scan-queue-metrics@tenant-a.timer
 ```
@@ -169,11 +169,12 @@ service objectives):
 ast_scan_queue_oldest_queued_seconds > 900
 ast_scan_queue_expired_leases > 0
 ast_scan_queue_jobs{status="dead"} > 0
-increase(process_start_time_seconds[15m]) > 0
+node_systemd_unit_state{name="ast-tenant-scan-worker@tenant-a.service",state="failed"} == 1
 ```
 
-The final expression is not a reliable restart counter for every exporter
-deployment; prefer systemd unit state/restart telemetry from the host agent.
+Enable node_exporter\'s systemd collector (or an equivalent host agent) for the
+systemd alert above. Also monitor restart counts and worker uptime from the
+host supervisor.
 Also monitor worker process restarts, scan duration, disk usage, database
 connection saturation and redacted failure logs. Alert on a sustained queue
 age threshold, any unexpected dead-letter growth, repeated lease loss and
