@@ -6,6 +6,9 @@ network, identity federation, private endpoints, monitoring, or DNS. The VPS
 path remains the existing Compose/systemd blueprint in
 [docs/17-multi-platform-staging.md](../docs/17-multi-platform-staging.md).
 
+The operational rollout, restore, incident and provider-readiness gates are
+documented in [docs/18-multicloud-backup-operations.md](../docs/18-multicloud-backup-operations.md).
+
 ## Safety contract
 
 - Run from a dedicated non-production account/project/subscription first.
@@ -32,7 +35,7 @@ path remains the existing Compose/systemd blueprint in
 
 | Directory | Baseline controls |
 | --- | --- |
-| `aws-backup/` | S3 public-access block, server-side encryption, versioning |
+| `aws-backup/` | S3 public-access block, server-side encryption, versioning, deny insecure transport |
 | `azure-backup/` | HTTPS/TLS 1.2, no public blob access, shared-key auth disabled, infrastructure encryption, versioning and soft delete |
 | `gcp-backup/` | Uniform bucket access, public-access prevention, versioning, soft delete, prevent-destroy lifecycle guard |
 
