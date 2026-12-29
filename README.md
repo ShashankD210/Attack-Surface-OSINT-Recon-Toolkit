@@ -168,3 +168,14 @@ environment before production cutover.
 ## Multi-platform staging deployments
 
 Deployment and acceptance blueprints for AWS, Azure, Google Cloud and VPS environments are documented in [`docs/17-multi-platform-staging.md`](docs/17-multi-platform-staging.md). The manual platform-selectable acceptance workflow requires a protected `staging-aws`, `staging-azure`, `staging-gcp` or `staging-vps` GitHub Environment and runs a bounded GET-only probe; it does not provision cloud resources.
+
+
+## Infrastructure templates
+
+Reviewable Terraform backup-storage baselines for AWS, Azure and Google Cloud
+are available under `infra/`. They use provider-side encryption and access
+controls as an additional layer; application backup archives must remain
+client-side age-encrypted. Templates are not applied automatically. See
+[`infra/README.md`](infra/README.md) for prerequisites, private connectivity,
+state management and approval requirements. The VPS deployment blueprint
+remains documented in `docs/17-multi-platform-staging.md`.
