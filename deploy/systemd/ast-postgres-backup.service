@@ -1,0 +1,23 @@
+[Unit]
+Description=Encrypted Attack Surface PostgreSQL backup
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ast-backup
+Group=ast-backup
+WorkingDirectory=/opt/ast/Attack-Surface-OSINT-Recon-Toolkit
+EnvironmentFile=/etc/ast/backup.env
+ExecStart=/usr/bin/bash /opt/ast/Attack-Surface-OSINT-Recon-Toolkit/deploy/scripts/backup_postgres_encrypted.sh
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+ReadWritePaths=/var/backups/ast/postgres
