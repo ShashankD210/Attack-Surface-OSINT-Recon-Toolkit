@@ -6,7 +6,11 @@ omit tenant IDs, targets, usernames, job IDs and other customer identifiers.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+import tempfile
+import time
+from pathlib import Path
 
 from .postgres_service_identity import authenticate_service_principal
 from .postgres_store import authenticated_tenant_connection
@@ -65,29 +69,41 @@ def render_metrics(token: str, *, dsn: str) -> str:
         f"ast_scan_queue_dead_jobs {int(dead)}",
         "",
     ])
-    return "\n".join(lines)
+    return "\\n".join(lines)
 
 
-def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", help="write atomically to a Prometheus textfile collector path")
-    args = parser.parse_args(argv)
-    token = get_secret("AST_SCAN_WORKER_TOKEN", required=False) or ""
-    dsn = get_secret("AST_DATABASE_URL", required=False) or ""
-    if not token or not dsn.startswith(("postgresql://", "postgres://")):
-        parser.error("AST_SCAN_WORKER_TOKEN and AST_DATABASE_URL are required")
-    content = render_metrics(token, dsn=dsn)
-    if not args.output:
-        sys.stdout.write(content)
-        return 0
+def _success_payload(metrics: str) -> str:
+    return metrics + (
+        "# HELP ast_scan_queue_metrics_exporter_success Whether the latest collection succeeded.\\n"
+        "# TYPE ast_scan_queue_metrics_exporter_success gauge\\n"
+        "ast_scan_queue_metrics_exporter_success 1\\n"
+        "# HELP ast_scan_queue_metrics_last_success_timestamp_seconds Unix timestamp of the latest successful collection.\\n"
+        "# TYPE ast_scan_queue_metrics_last_success_timestamp_seconds gauge\\n"
+        f"ast_scan_queue_metrics_last_success_timestamp_seconds {time.time():.3f}\\n"
+    )
 
-    from pathlib import Path
-    import os
-    import tempfile
 
-    target = Path(args.output).expanduser().resolve()
-    target.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
-    fd, temporary = tempfile.mkstemp(prefix=target.name + ".", suffix=".tmp", dir=target.parent)
+def _failure_payload() -> str:
+    # Replace the previous snapshot so Prometheus cannot mistake stale queue
+    # values for a successful current collection.
+    return (
+        "# HELP ast_scan_queue_metrics_exporter_success Whether the latest collection succeeded.\\n"
+        "# TYPE ast_scan_queue_metrics_exporter_success gauge\\n"
+        "ast_scan_queue_metrics_exporter_success 0\\n"
+    )
+
+
+def _write_output(output: str, content: str) -> None:
+    requested = Path(output).expanduser()
+    if requested.is_symlink():
+        raise PermissionError("metrics output must not be a symbolic link")
+    requested.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
+    target = requested.parent.resolve() / requested.name
+    if target.exists() and not target.is_file():
+        raise PermissionError("metrics output must be a regular file")
+    fd, temporary = tempfile.mkstemp(
+        prefix=target.name + ".", suffix=".tmp", dir=target.parent
+    )
     try:
         os.fchmod(fd, 0o640)
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
@@ -98,6 +114,32 @@ def main(argv=None) -> int:
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", help="write atomically to a Prometheus textfile collector path")
+    args = parser.parse_args(argv)
+    token = get_secret("AST_SCAN_WORKER_TOKEN", required=False) or ""
+    dsn = get_secret("AST_DATABASE_URL", required=False) or ""
+    if not token or not dsn.startswith(("postgresql://", "postgres://")):
+        parser.error("AST_SCAN_WORKER_TOKEN and AST_DATABASE_URL are required")
+
+    try:
+        payload = _success_payload(render_metrics(token, dsn=dsn))
+    except Exception:
+        if args.output:
+            try:
+                _write_output(args.output, _failure_payload())
+            except OSError:
+                pass
+        print("queue metrics collection failed; previous metrics snapshot invalidated", file=sys.stderr)
+        return 1
+
+    if args.output:
+        _write_output(args.output, payload)
+    else:
+        sys.stdout.write(payload)
     return 0
 
 
