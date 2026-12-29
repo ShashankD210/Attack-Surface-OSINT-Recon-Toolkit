@@ -40,7 +40,7 @@ mv -- "$encrypted_tmp" "$final"
 )
 
 # Prune only completed encrypted archives and their checksum sidecars.
-find "$AST_BACKUP_DIR" -maxdepth 1 -type f \\
+find "$AST_BACKUP_DIR" -maxdepth 1 -type f \
   -name 'ast-*.dump.age' -mtime "+$AST_BACKUP_RETENTION_DAYS" -print0 |
 while IFS= read -r -d '' archive; do
   rm -f -- "$archive" "$archive.sha256"
