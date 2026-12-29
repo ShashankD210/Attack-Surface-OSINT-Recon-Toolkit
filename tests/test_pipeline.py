@@ -1,6 +1,9 @@
 import argparse
 import importlib.util
 import unittest
+import subprocess
+import tempfile
+from unittest.mock import patch
 from pathlib import Path
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "scripts" / "run_pipeline.py"
