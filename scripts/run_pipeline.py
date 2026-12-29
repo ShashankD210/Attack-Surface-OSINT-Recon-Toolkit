@@ -140,7 +140,7 @@ def main():
         if history: history.finish(scan_id,"failed",error=str(exc))
         logger.exception("report_generation_failed",extra={"scan_id":scan_id,"target":args.domain}); return 1
     if not args.no_pdf:
-        try: run([str(py),str(ROOT/"scripts/generate_single_pdf.py",str(out),"--out",str(reports_dir/"report.pdf")],"pdf_report",scan_id,args.domain,args.stage_timeout_seconds)
+        try: run([str(py),str(ROOT/"scripts/generate_single_pdf.py"),str(out),"--out",str(reports_dir/"report.pdf")],"pdf_report",scan_id,args.domain,args.stage_timeout_seconds)
         except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
             failures.append("generate_single_pdf.py"); logger.error("pdf_generation_failed",extra={"scan_id":scan_id,"target":args.domain,"error":str(exc)})
     status="partial" if failures else "completed"
