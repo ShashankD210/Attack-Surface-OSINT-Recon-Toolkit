@@ -5,10 +5,11 @@ import uuid
 from unittest import skipUnless
 
 from scripts.postgres_scan_worker import (
-    finish_service_scan, list_service_scans, start_service_scan,
+    finish_service_scan, list_service_scans, start_service_scan, sync_service_scan_work_items, save_service_scan_inventory,
 )
 from scripts.postgres_service_identity import create_service_principal, revoke_service_principal
 from scripts.postgres_store import add_member, connect, migrate
+from scripts.postgres_inventory import list_inventory_snapshots
 
 APP_DSN = os.environ.get("AST_TEST_DATABASE_URL", "")
 MIGRATOR_DSN = os.environ.get("AST_DATABASE_URL", "")
@@ -65,6 +66,69 @@ class PostgresScanWorkerTests(unittest.TestCase):
             ),
             scan_id,
         )
+
+
+
+    def test_worker_persists_inventory_snapshot_for_its_running_scan(self):
+        token = self.principal["token"]
+        scan_id = start_service_scan(
+            token, "worker-allowed.example", dsn=APP_DSN
+        )
+        inventory = {
+            "target": "worker-allowed.example",
+            "assets": [{"type": "hostname", "value": "www.worker-allowed.example"}],
+        }
+        saved = save_service_scan_inventory(
+            token, scan_id, inventory, dsn=APP_DSN
+        )
+        self.assertEqual(saved["asset_count"], 1)
+        snapshots = list_inventory_snapshots(
+            self.principal["user_id"], self.org, target="worker-allowed.example",
+            dsn=APP_DSN,
+        )
+        self.assertIn(scan_id, [row["scan_id"] for row in snapshots])
+
+    def test_worker_cannot_persist_snapshot_for_non_running_scan(self):
+        with self.assertRaises(LookupError):
+            save_service_scan_inventory(
+                self.principal["token"], "missing-scan-id",
+                {"assets": []}, dsn=APP_DSN,
+            )
+
+    def test_worker_syncs_risk_items_idempotently_with_tenant_scope(self):
+        token = self.principal["token"]
+        scan_id = start_service_scan(
+            token, "worker-allowed.example", dsn=APP_DSN
+        )
+        inventory = {
+            "target": "untrusted-target.example",
+            "assets": [
+                {"type": "hostname", "value": "admin.worker-allowed.example",
+                 "risk_score": 75, "confidence": 0.9, "assessment": "high_review"},
+                {"type": "hostname", "value": "low.worker-allowed.example",
+                 "risk_score": 20, "confidence": 0.9},
+            ],
+        }
+        self.assertEqual(
+            sync_service_scan_work_items(token, scan_id, inventory, dsn=APP_DSN),
+            {"created": 1, "refreshed": 0},
+        )
+        self.assertEqual(
+            sync_service_scan_work_items(token, scan_id, inventory, dsn=APP_DSN),
+            {"created": 0, "refreshed": 1},
+        )
+
+    def test_worker_rejects_invalid_work_item_values(self):
+        scan_id = start_service_scan(
+            self.principal["token"], "worker-allowed.example", dsn=APP_DSN
+        )
+        with self.assertRaises(ValueError):
+            sync_service_scan_work_items(
+                self.principal["token"], scan_id,
+                {"assets": [{"type": "hostname", "value": "bad.example",
+                             "risk_score": 75, "confidence": float("nan")}]},
+                dsn=APP_DSN,
+            )
 
     def test_invalid_and_revoked_tokens_cannot_start_or_finish(self):
         with self.assertRaises(PermissionError):
