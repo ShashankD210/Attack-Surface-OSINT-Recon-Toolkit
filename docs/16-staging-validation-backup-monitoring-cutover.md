@@ -188,7 +188,7 @@ ast_scan_queue_jobs{status="dead"} > 0
 node_systemd_unit_state{name="ast-tenant-scan-worker@tenant-a.service",state="failed"} == 1
 ```
 
-Enable node_exporter\'s systemd collector (or an equivalent host agent) for the
+Enable node_exporter's systemd collector (or an equivalent host agent) for the
 systemd alert above. Also monitor restart counts and worker uptime from the
 host supervisor.
 Monitor worker process restarts, scan duration, disk usage, database
